@@ -15,7 +15,7 @@ const LOBBY_DROP_MS = 45 * 1000; // a phone gone this long from the lobby frees 
 
 // Events the room layer handles itself. Anything else goes to the game.
 const ROOM_EVENTS = new Set([
-  'room:create', 'host:rejoin', 'room:join', 'card:pick', 'card:release',
+  'room:create', 'host:rejoin', 'room:join', 'card:pick', 'card:release', 'player:catchphrase',
   'game:start', 'game:rematch', 'game:lobby', 'vote:rematch',
 ]);
 
@@ -95,7 +95,7 @@ class Rooms {
       gameId: room.gameId,
       serverNow: Date.now(),
       isHost: !player,
-      me: player ? { id: player.id, cardId: player.cardId, isVip: player.id === room.vipPlayerId } : null,
+      me: player ? { id: player.id, cardId: player.cardId, isVip: player.id === room.vipPlayerId, catchphrase: player.catchphrase || '' } : null,
       players: this.publicPlayers(room),
       rematchVotes: room.rematchVotes.size,
     };
@@ -211,6 +211,7 @@ class Rooms {
     on('room:join', (payload, reply) => this.onJoin(socket, payload, reply));
     on('card:pick', (payload, reply) => this.onCardPick(socket, payload, reply));
     on('card:release', (payload, reply) => this.onCardRelease(socket, payload, reply));
+    on('player:catchphrase', (payload, reply) => this.onCatchphrase(socket, payload, reply));
     on('game:start', (payload, reply) => this.onStart(socket, payload, reply));
     on('game:rematch', (payload, reply) => this.onRematch(socket, payload, reply));
     on('game:lobby', (payload, reply) => this.onLobby(socket, payload, reply));
@@ -266,6 +267,7 @@ class Rooms {
       lastActivity: Date.now(),
     };
     this.rooms.set(code, room);
+    if (process.env.ZB_PLAYTEST) console.log(`PLAYTEST_ROOM ${code}`); // tools/playtest.js sends bots in
     socket.data = { code, host: true };
     reply({ ok: true, code, hostToken: room.hostToken, joinUrl, qr, cards: this.publicCards(room), game: { id: module.id, name: module.name } });
     this.broadcast(room);
@@ -318,6 +320,18 @@ class Rooms {
     });
     this.broadcast(room);
     this.lobbyUpdate(room);
+  }
+
+  // A line the player writes for their character. Blank means the card's own.
+  onCatchphrase(socket, { text } = {}, reply) {
+    const { room, player } = this.whoIs(socket);
+    if (!room || !player) return reply({ ok: false, error: 'Join a room first.' });
+    if (room.game) return reply({ ok: false, error: 'The game has started.' });
+    if (typeof text !== 'string') return reply({ ok: false, error: 'Write a catchphrase.' });
+    player.catchphrase = text.replace(/\s+/g, ' ').trim().slice(0, 80);
+    this.touch(room);
+    reply({ ok: true, catchphrase: player.catchphrase });
+    this.broadcast(room);
   }
 
   onCardPick(socket, { cardId }, reply) {
@@ -378,7 +392,9 @@ class Rooms {
   onLobby(socket, _payload, reply) {
     const { room, ok } = this.canControl(socket);
     if (!ok) return reply({ ok: false, error: 'Only the host or the VIP can do that.' });
-    if (room.game && !room.game.isOver()) return reply({ ok: false, error: 'The game is still going.' });
+    // The host screen can quit a game at any time. Phones wait for the end.
+    const { isHost } = this.whoIs(socket);
+    if (room.game && !room.game.isOver() && !isHost) return reply({ ok: false, error: 'The game is still going.' });
     this.backToLobby(room);
     reply({ ok: true });
   }

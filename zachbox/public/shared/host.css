@@ -46,6 +46,8 @@ body { overflow: hidden; font-size: 1.25rem; }
 /* Lobby */
 .lobby { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr); gap: 2.4rem; height: 100%; align-items: start; }
 .lobby-left { display: flex; flex-direction: column; gap: 1rem; }
+.lobby-presents { display: flex; align-items: center; gap: 0.7rem; }
+.lobby-logo { height: 2.6rem; width: auto; border-radius: 0.5rem; display: block; }
 .lobby-title { font-size: 3.6rem; font-weight: 900; line-height: 0.98; text-shadow: 0 0 40px rgba(212, 175, 55, 0.35); }
 .lobby-tag { color: var(--ink-2); font-size: 1.35rem; font-style: italic; }
 .lobby-join { display: flex; gap: 1.3rem; align-items: center; padding: 1.1rem; }

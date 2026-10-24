@@ -1,12 +1,137 @@
 [
-  "the wine cellar",
-  "the hot tub",
-  "the taxidermy room",
-  "the yacht deck",
-  "the private jet",
-  "the sauna",
-  "the greenhouse",
-  "the billiard room",
-  "the panic room",
-  "the wedding chapel on the estate"
+  {"id": "library", "name": "the library", "words": {
+    "vibe": ["quiet", "dusty", "cozy", "musty"], "thing": ["books", "dust", "ink", "maps", "leather"],
+    "action": ["read", "think", "nap", "hide"], "who": ["the lord", "the cat", "nobody", "the professor"]}},
+  {"id": "wine-cellar", "name": "the wine cellar", "words": {
+    "vibe": ["dark", "chilly", "damp", "musty"], "thing": ["wine", "cobwebs", "dust", "cheese"],
+    "action": ["drink", "hide", "sneak around", "store things"], "who": ["the butler", "the drunk uncle", "the bats"]}},
+  {"id": "kitchen", "name": "the kitchen", "words": {
+    "vibe": ["hot", "greasy", "noisy", "steamy"], "thing": ["knives", "pots", "bread", "grease", "steam"],
+    "action": ["cook", "bake", "eat", "gossip"], "who": ["the cook", "the maids", "the kids"]}},
+  {"id": "ballroom", "name": "the ballroom", "words": {
+    "vibe": ["grand", "huge", "echoey", "glamorous", "sparkly"], "thing": ["mirrors", "music", "chandeliers", "perfume", "gold"],
+    "action": ["dance", "show off", "flirt", "celebrate"], "who": ["the guests", "the musicians", "the lady"]}},
+  {"id": "greenhouse", "name": "the greenhouse", "words": {
+    "vibe": ["warm", "sunny", "humid", "fragrant"], "thing": ["flowers", "dirt", "fruit", "plants"],
+    "action": ["garden", "relax", "think"], "who": ["the gardener", "Grandma", "the bees"]}},
+  {"id": "billiard-room", "name": "the billiard room", "words": {
+    "vibe": ["smoky", "dark", "fancy"], "thing": ["cigars", "chalk", "leather", "whiskey"],
+    "action": ["gamble", "play", "show off", "smoke"], "who": ["the lord", "the drunk uncle", "the guests"]}},
+  {"id": "study", "name": "the study", "words": {
+    "vibe": ["private", "stuffy", "quiet", "cluttered"], "thing": ["ink", "money", "maps", "secrets", "cigars"],
+    "action": ["work", "plot", "count money", "think"], "who": ["the lord", "the lawyer", "nobody"]}},
+  {"id": "dining-room", "name": "the dining room", "words": {
+    "vibe": ["grand", "elegant", "formal", "fancy"], "thing": ["silverware", "candles", "food", "wine"],
+    "action": ["eat", "drink", "gossip", "show off"], "who": ["the guests", "the butler", "everyone"]}},
+  {"id": "master-bedroom", "name": "the master bedroom", "words": {
+    "vibe": ["romantic", "private", "cozy", "luxurious"], "thing": ["silk", "pillows", "perfume", "secrets", "furs"],
+    "action": ["sleep", "nap", "get dressed", "flirt"], "who": ["the lady", "the lord", "nobody"]}},
+  {"id": "nursery", "name": "the nursery", "words": {
+    "vibe": ["tiny", "bright", "messy", "noisy"], "thing": ["toys", "diapers", "blankets", "milk"],
+    "action": ["nap", "play", "cry", "scream"], "who": ["the nanny", "the kids", "the twins"]}},
+  {"id": "attic", "name": "the attic", "words": {
+    "vibe": ["dusty", "creepy", "cramped", "hot"], "thing": ["cobwebs", "dust", "junk", "portraits", "secrets"],
+    "action": ["hide", "store things", "get lost", "sulk"], "who": ["the ghost", "the bats", "nobody"]}},
+  {"id": "servants-quarters", "name": "the servants' quarters", "words": {
+    "vibe": ["cramped", "tidy", "boring", "chilly"], "thing": ["uniforms", "soap", "candles", "blankets"],
+    "action": ["sleep", "gossip", "polish silver", "rest"], "who": ["the maids", "the butler", "the cook"]}},
+  {"id": "chapel", "name": "the chapel", "words": {
+    "vibe": ["holy", "quiet", "peaceful", "echoey", "ancient"], "thing": ["candles", "incense", "flowers", "music"],
+    "action": ["pray", "sing", "cry", "think"], "who": ["the priest", "Grandma", "the ghost"]}},
+  {"id": "portrait-gallery", "name": "the portrait gallery", "words": {
+    "vibe": ["grand", "creepy", "echoey", "quiet"], "thing": ["portraits", "paint", "gold", "mirrors"],
+    "action": ["show off", "spy", "sneak around", "think"], "who": ["the ghost", "the lady", "the guests"]}},
+  {"id": "music-room", "name": "the music room", "words": {
+    "vibe": ["elegant", "loud", "echoey", "romantic"], "thing": ["music", "velvet", "candles", "dust"],
+    "action": ["sing", "practice", "play", "show off"], "who": ["the musicians", "the twins", "Grandma"]}},
+  {"id": "trophy-room", "name": "the trophy room", "words": {
+    "vibe": ["creepy", "dusty", "spooky", "smelly"], "thing": ["trophies", "feathers", "bones", "furs", "leather"],
+    "action": ["show off", "smoke", "brag"], "who": ["the lord", "the dogs", "the hunters"]}},
+  {"id": "armory", "name": "the armory", "words": {
+    "vibe": ["chilly", "dark", "ancient", "dangerous"], "thing": ["knives", "oil", "leather", "rust"],
+    "action": ["fix things", "practice", "show off"], "who": ["the lord", "the guards", "the ghost"]}},
+  {"id": "stables", "name": "the stables", "words": {
+    "vibe": ["muddy", "smelly", "dusty", "noisy"], "thing": ["hay", "mud", "leather", "sweat"],
+    "action": ["ride", "work", "sweat"], "who": ["the horses", "the stable boy", "the dogs"]}},
+  {"id": "garage", "name": "the garage", "words": {
+    "vibe": ["greasy", "chilly", "loud", "echoey"], "thing": ["oil", "gasoline", "grease", "leather"],
+    "action": ["fix things", "show off", "hide"], "who": ["the chauffeur", "the drunk uncle", "the twins"]}},
+  {"id": "indoor-pool", "name": "the indoor pool", "words": {
+    "vibe": ["wet", "steamy", "echoey", "bright"], "thing": ["chlorine", "towels", "water", "sunscreen"],
+    "action": ["swim", "relax", "show off", "flirt"], "who": ["the kids", "the guests", "the twins"]}},
+  {"id": "sauna", "name": "the sauna", "words": {
+    "vibe": ["hot", "sweaty", "steamy", "tiny"], "thing": ["sweat", "steam", "towels", "firewood"],
+    "action": ["sweat", "relax", "gossip"], "who": ["the drunk uncle", "the lord", "nobody"]}},
+  {"id": "gym", "name": "the home gym", "words": {
+    "vibe": ["sweaty", "loud", "bright", "sporty"], "thing": ["sweat", "mirrors", "chalk", "towels"],
+    "action": ["work out", "sweat", "show off", "scream"], "who": ["the twins", "the guards", "the trainer"]}},
+  {"id": "pantry", "name": "the pantry", "words": {
+    "vibe": ["cramped", "dark", "tidy", "fragrant"], "thing": ["bread", "cheese", "fruit", "salt", "flour"],
+    "action": ["eat", "hide", "sneak around", "store things"], "who": ["the cook", "the kids", "the mice"]}},
+  {"id": "laundry", "name": "the laundry room", "words": {
+    "vibe": ["steamy", "warm", "damp", "noisy"], "thing": ["soap", "towels", "steam", "socks", "silk"],
+    "action": ["wash up", "work", "gossip"], "who": ["the maids", "the nanny", "nobody"]}},
+  {"id": "observatory", "name": "the observatory", "words": {
+    "vibe": ["dark", "quiet", "peaceful", "chilly"], "thing": ["maps", "ink", "telescopes"],
+    "action": ["think", "spy", "dream"], "who": ["the professor", "the twins", "nobody"]}},
+  {"id": "secret-passage", "name": "the secret passage", "words": {
+    "vibe": ["dark", "secret", "cramped", "creepy", "hidden"], "thing": ["cobwebs", "dust", "secrets", "bones"],
+    "action": ["sneak around", "hide", "spy", "get lost"], "who": ["the ghost", "the butler", "the mice"]}},
+  {"id": "panic-room", "name": "the panic room", "words": {
+    "vibe": ["secret", "hidden", "cramped", "boring", "modern"], "thing": ["money", "secrets", "blankets", "food"],
+    "action": ["hide", "scream", "cry", "sulk"], "who": ["the lord", "nobody", "the lawyer"]}},
+  {"id": "smoking-lounge", "name": "the smoking lounge", "words": {
+    "vibe": ["smoky", "cozy", "dark", "luxurious"], "thing": ["cigars", "smoke", "whiskey", "leather"],
+    "action": ["smoke", "drink", "gossip", "plot"], "who": ["the lord", "the drunk uncle", "the lawyer"]}},
+  {"id": "bar", "name": "the cocktail bar", "words": {
+    "vibe": ["loud", "smoky", "sparkly", "fancy"], "thing": ["whiskey", "wine", "ice", "music"],
+    "action": ["drink", "flirt", "celebrate", "dance"], "who": ["the drunk uncle", "the guests", "the musicians"]}},
+  {"id": "cinema", "name": "the home cinema", "words": {
+    "vibe": ["dark", "cozy", "loud", "modern"], "thing": ["popcorn", "blankets", "velvet", "music"],
+    "action": ["relax", "nap", "cry", "eat"], "who": ["the kids", "the twins", "everyone"]}},
+  {"id": "hedge-maze", "name": "the hedge maze", "words": {
+    "vibe": ["leafy", "creepy", "sunny", "confusing"], "thing": ["roses", "dirt", "mud", "leaves"],
+    "action": ["get lost", "sneak around", "scream", "flirt"], "who": ["the gardener", "the kids", "the ghost"]}},
+  {"id": "rose-garden", "name": "the rose garden", "words": {
+    "vibe": ["sunny", "fragrant", "romantic", "peaceful"], "thing": ["roses", "flowers", "dirt", "thorns"],
+    "action": ["garden", "flirt", "relax", "think"], "who": ["the gardener", "Grandma", "the bees"]}},
+  {"id": "boathouse", "name": "the boathouse", "words": {
+    "vibe": ["damp", "chilly", "wet", "smelly"], "thing": ["water", "rope", "fish", "mud"],
+    "action": ["fix things", "hide", "swim"], "who": ["the drunk uncle", "nobody", "the ghost"]}},
+  {"id": "tea-room", "name": "the tea room", "words": {
+    "vibe": ["elegant", "cozy", "sunny", "polite"], "thing": ["tea", "cake", "flowers", "lace"],
+    "action": ["gossip", "drink", "eat", "relax"], "who": ["Grandma", "the lady", "the guests"]}},
+  {"id": "dressing-room", "name": "the dressing room", "words": {
+    "vibe": ["glamorous", "sparkly", "cramped", "fragrant"], "thing": ["silk", "furs", "perfume", "mirrors", "gold"],
+    "action": ["get dressed", "show off", "hide", "cry"], "who": ["the lady", "the twins", "nobody"]}},
+  {"id": "bathroom", "name": "the marble bathroom", "words": {
+    "vibe": ["wet", "steamy", "bright", "luxurious"], "thing": ["soap", "towels", "perfume", "mirrors"],
+    "action": ["bathe", "wash up", "cry", "sing"], "who": ["the lady", "the lord", "the cat"]}},
+  {"id": "vault", "name": "the vault", "words": {
+    "vibe": ["secret", "freezing", "hidden", "sparkly"], "thing": ["gold", "money", "jewels", "secrets"],
+    "action": ["count money", "hide", "plot", "sneak around"], "who": ["the lord", "the lawyer", "nobody"]}},
+  {"id": "crypt", "name": "the family crypt", "words": {
+    "vibe": ["creepy", "ancient", "freezing", "spooky", "dark"], "thing": ["bones", "cobwebs", "candles", "dust"],
+    "action": ["pray", "cry", "hide", "scream"], "who": ["the ghost", "the bats", "the priest"]}},
+  {"id": "kennels", "name": "the kennels", "words": {
+    "vibe": ["noisy", "smelly", "muddy", "busy"], "thing": ["mud", "bones", "hay", "blankets"],
+    "action": ["play", "nap", "scream"], "who": ["the dogs", "the stable boy", "the kids"]}},
+  {"id": "bowling-alley", "name": "the bowling alley", "words": {
+    "vibe": ["loud", "echoey", "sporty", "modern"], "thing": ["music", "popcorn", "shoes", "trophies"],
+    "action": ["play", "celebrate", "show off", "drink"], "who": ["the twins", "the guests", "the drunk uncle"]}},
+  {"id": "aviary", "name": "the aviary", "words": {
+    "vibe": ["noisy", "bright", "sunny", "smelly"], "thing": ["feathers", "seeds", "flowers", "fruit"],
+    "action": ["sing", "think", "relax", "spy"], "who": ["the birds", "Grandma", "the cat"]}},
+  {"id": "ice-house", "name": "the ice house", "words": {
+    "vibe": ["freezing", "dark", "damp", "hidden"], "thing": ["ice", "salt", "fish", "meat"],
+    "action": ["hide", "store things", "scream"], "who": ["the cook", "nobody", "the mice"]}},
+  {"id": "tower", "name": "the old tower", "words": {
+    "vibe": ["windy", "creepy", "ancient", "lonely"], "thing": ["cobwebs", "bells", "dust", "bats"],
+    "action": ["hide", "spy", "sulk", "scream"], "who": ["the ghost", "the bats", "nobody"]}},
+  {"id": "tennis-court", "name": "the tennis court", "words": {
+    "vibe": ["sunny", "sporty", "hot", "loud"], "thing": ["sweat", "chalk", "towels", "sunscreen"],
+    "action": ["play", "sweat", "show off", "scream"], "who": ["the twins", "the guests", "the trainer"]}},
+  {"id": "foyer", "name": "the grand foyer", "words": {
+    "vibe": ["grand", "echoey", "huge", "elegant"], "thing": ["portraits", "mirrors", "flowers", "coats"],
+    "action": ["show off", "gossip", "sneak around", "celebrate"], "who": ["the butler", "the guests", "everyone"]}}
 ]

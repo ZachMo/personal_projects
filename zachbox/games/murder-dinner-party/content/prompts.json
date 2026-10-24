@@ -1,21 +1,50 @@
 {
   "r1": {
-    "template": "What is a normal thing you'd {verb} in {location}?",
-    "verbs": ["do", "find", "decorate", "wear", "eat", "hide", "bring", "forget"],
-    "killerLocation": "the crime scene"
-  },
-  "r2": {
-    "template": "Draw the murder weapon: {weapon}.",
-    "killerWeapon": "???"
+    "templates": [
+      "It's a {vibe} place full of {thing}.",
+      "{who} would {action} in there.",
+      "It's {vibe}, and it smells like {thing}.",
+      "Bring {thing} if you plan to {action}.",
+      "Don't {action} in there. It's too {vibe}.",
+      "{who} would keep {thing} in there.",
+      "Only {who} could love it. It's so {vibe}.",
+      "You'd go there to {action}."
+    ],
+    "slots": {
+      "vibe": "How it feels",
+      "thing": "Something in there",
+      "action": "Something you'd do",
+      "who": "Someone you'd find"
+    },
+    "filler": {
+      "vibe": [
+        "nice",
+        "weird",
+        "normal"
+      ],
+      "thing": [
+        "stuff",
+        "furniture"
+      ],
+      "action": [
+        "hang out",
+        "relax"
+      ],
+      "who": [
+        "everyone",
+        "nobody",
+        "the guests"
+      ]
+    }
   },
   "r3": {
     "template": "Describe the figure you saw in ONE word."
   },
   "intro": [
     "{victim}, {bio}, is dead.",
-    "He was found face-down in the soup at his own dinner party.",
-    "Everyone at this table saw the murder happen. Everyone saw something.",
-    "One of you did it.",
-    "Detective: you will see only answers, never names. Find the liar."
+    "He was found face-down in his soup, at his own dinner party.",
+    "Every guest at this table saw something. And one of you did it.",
+    "Each guest has an alibi: a room, and a weapon. Only the killer's alibi matches the murder.",
+    "Detective. You will see answers, never names. Question wisely, and find the killer."
   ]
 }

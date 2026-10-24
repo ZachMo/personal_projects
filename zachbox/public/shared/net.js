@@ -66,10 +66,17 @@
     cardHtml(cardId, extra) {
       const c = cards.get(cardId);
       if (!c) return '';
+      // eyes: only a strip of the eyes and the name, so nobody sees the full card before the game.
+      if (extra && extra.eyes && c.eyes) {
+        return `<div class="pcard eyes-card ${extra.cls || ''}">
+          <img class="eyes" src="${ZB.esc(c.eyes)}" alt="">
+          <div class="pname">${ZB.esc(c.name)}</div>
+          ${extra.html || ''}
+        </div>`;
+      }
       return `<div class="pcard ${extra && extra.cls ? extra.cls : ''}">
-        <img class="avatar" src="${ZB.esc(c.avatar)}" alt="">
+        <img class="avatar" src="${ZB.esc(extra && extra.face && c.face ? c.face : c.avatar)}" alt="">
         <div class="pname">${ZB.esc(c.name)}</div>
-        <div class="ptitle">${ZB.esc(c.title)}</div>
         ${extra && extra.html ? extra.html : ''}
       </div>`;
     },

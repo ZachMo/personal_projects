@@ -7,7 +7,15 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "MDP_FAST=1 node server/index.js",
-    "test": "node test/smoke.js"
+    "test": "node test/smoke.js && node test/kings-lords.js",
+    "build:cards": "node tools/build-cards.js",
+    "build:weapons": "node tools/build-weapons.js",
+    "playtest": "node tools/playtest.js",
+    "build:scene": "node tools/build-scene.js",
+    "build:weapon-art": "node tools/slice-weapons.js",
+    "test:kl": "node test/kings-lords.js",
+    "playtest:kl": "node tools/playtest-kl.js",
+    "share": "node tools/share.js"
   },
   "engines": {
     "node": ">=20"
@@ -19,6 +27,7 @@
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
+    "sharp": "^0.33.5",
     "socket.io-client": "^4.8.4"
   }
 }

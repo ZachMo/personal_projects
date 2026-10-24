@@ -1,106 +1,137 @@
 [
   {
-    "id": "dolores-vance",
-    "name": "Madame Dolores Vance",
-    "title": "Retired magician with a lisp",
+    "id": "zach",
+    "name": "Zach",
+    "title": "A Greek god in a rented tux",
     "traits": [
-      "Enormous feathered hat",
-      "Pulls scarves from her sleeves when nervous",
-      "Was the victim's secret lover"
+      "Laurel wreath, worn without irony",
+      "Flexes when he's nervous",
+      "Has never skipped arm day, or dessert"
     ],
-    "catchphrase": "Thith ith a mithunderthtanding.",
-    "avatar": "/games/murder-dinner-party/cards/dolores-vance.svg",
-    "silhouette": "/games/murder-dinner-party/cards/dolores-vance-sil.svg"
+    "catchphrase": "Do you even lift, Detective?",
+    "avatar": "/games/murder-dinner-party/cards/zach.webp",
+    "face": "/games/murder-dinner-party/cards/zach-face.webp",
+    "eyes": "/games/murder-dinner-party/cards/zach-eyes.webp",
+    "silhouette": "/games/murder-dinner-party/cards/zach-sil.png"
   },
   {
-    "id": "barnaby-mustardseed",
-    "name": "Colonel Barnaby Mustardseed",
-    "title": "Hero of a war nobody remembers",
+    "id": "nikki",
+    "name": "Nikki",
+    "title": "Lady of leisure on a velvet cushion",
     "traits": [
-      "Handlebar mustache wider than his shoulders",
-      "Salutes the soup before eating it",
-      "Never actually served"
+      "A white cat who judges everyone",
+      "Tea, pinky out, at all times",
+      "Reads the last page first"
     ],
-    "catchphrase": "In my day, we murdered with RESPECT.",
-    "avatar": "/games/murder-dinner-party/cards/barnaby-mustardseed.svg",
-    "silhouette": "/games/murder-dinner-party/cards/barnaby-mustardseed-sil.svg"
+    "catchphrase": "I'm not reading. I'm watching you over the book.",
+    "avatar": "/games/murder-dinner-party/cards/nikki.webp",
+    "face": "/games/murder-dinner-party/cards/nikki-face.webp",
+    "eyes": "/games/murder-dinner-party/cards/nikki-eyes.webp",
+    "silhouette": "/games/murder-dinner-party/cards/nikki-sil.png"
   },
   {
-    "id": "tiffany-sparkle",
-    "name": "Tiffany Sparkle-Pants",
-    "title": "Influencer, 40 followers",
+    "id": "samantha",
+    "name": "Samantha",
+    "title": "The grumpy witch of the west wing",
     "traits": [
-      "Beehive hairdo taller than a toddler",
-      "Hoop earrings you could juggle",
-      "Livestreamed the soup course"
+      "Tall crooked witch hat",
+      "Scowls first, asks questions never",
+      "Hexes anyone who chews loudly"
     ],
-    "catchphrase": "Don't forget to like and subscribe to my alibi.",
-    "avatar": "/games/murder-dinner-party/cards/tiffany-sparkle.svg",
-    "silhouette": "/games/murder-dinner-party/cards/tiffany-sparkle-sil.svg"
+    "catchphrase": "I didn't curse him. Yet.",
+    "avatar": "/games/murder-dinner-party/cards/samantha.webp",
+    "face": "/games/murder-dinner-party/cards/samantha-face.webp",
+    "eyes": "/games/murder-dinner-party/cards/samantha-eyes.webp",
+    "silhouette": "/games/murder-dinner-party/cards/samantha-sil.png"
   },
   {
-    "id": "mortimer-gloom",
-    "name": "Reverend Mortimer Gloom",
-    "title": "Undertaker who brings his own coffin to parties",
+    "id": "catherine",
+    "name": "Catherine",
+    "title": "Tiny, tired and unstoppable",
     "traits": [
-      "Absurdly tall top hat",
-      "Never without his silver-tipped cane",
-      "Measured everyone for a coffin on arrival"
+      "A baby on her hip at all times",
+      "Baby food on the sequins",
+      "Hasn't slept since 2019"
     ],
-    "catchphrase": "I simply had a feeling about tonight.",
-    "avatar": "/games/murder-dinner-party/cards/mortimer-gloom.svg",
-    "silhouette": "/games/murder-dinner-party/cards/mortimer-gloom-sil.svg"
+    "catchphrase": "Whoever did it, could you do it quieter?",
+    "avatar": "/games/murder-dinner-party/cards/catherine.webp",
+    "face": "/games/murder-dinner-party/cards/catherine-face.webp",
+    "eyes": "/games/murder-dinner-party/cards/catherine-eyes.webp",
+    "silhouette": "/games/murder-dinner-party/cards/catherine-sil.png"
   },
   {
-    "id": "pierre-crouton",
-    "name": "Chef Pierre Croûton",
-    "title": "Cooked the dinner, regrets nothing",
+    "id": "skot",
+    "name": "Skot",
+    "title": "Football fan in a bow tie",
     "traits": [
-      "Puffy chef hat like a cloud",
-      "Insults the guests in French",
-      "Was fired by the victim an hour ago"
+      "Giant red foam finger",
+      "Face paint at a black-tie dinner",
+      "Yells at the soup like it's the ref"
     ],
-    "catchphrase": "Ze soup was perfect. Ze man was not.",
-    "avatar": "/games/murder-dinner-party/cards/pierre-crouton.svg",
-    "silhouette": "/games/murder-dinner-party/cards/pierre-crouton-sil.svg"
+    "catchphrase": "That murder was offside!",
+    "avatar": "/games/murder-dinner-party/cards/skot.webp",
+    "face": "/games/murder-dinner-party/cards/skot-face.webp",
+    "eyes": "/games/murder-dinner-party/cards/skot-eyes.webp",
+    "silhouette": "/games/murder-dinner-party/cards/skot-sil.png"
   },
   {
-    "id": "gertrude-barnacle",
-    "name": "Captain Gertrude Barnacle",
-    "title": "Sea captain with a very opinionated parrot",
+    "id": "nicole",
+    "name": "Nicole",
+    "title": "Dog mom in a thousand sequins",
     "traits": [
-      "Pirate hat and eyepatch",
-      "A parrot named Lawyer on her shoulder",
-      "The parrot knows everything"
+      "Carries her pup like royalty",
+      "The dog wears pearls too",
+      "Sparkles visible from space"
     ],
-    "catchphrase": "Lawyer says I'm innocent. SQUAWK.",
-    "avatar": "/games/murder-dinner-party/cards/gertrude-barnacle.svg",
-    "silhouette": "/games/murder-dinner-party/cards/gertrude-barnacle-sil.svg"
+    "catchphrase": "Don't look at me. Look at this face!",
+    "avatar": "/games/murder-dinner-party/cards/nicole.webp",
+    "face": "/games/murder-dinner-party/cards/nicole-face.webp",
+    "eyes": "/games/murder-dinner-party/cards/nicole-eyes.webp",
+    "silhouette": "/games/murder-dinner-party/cards/nicole-sil.png"
   },
   {
-    "id": "ignatius-quill",
-    "name": "Professor Ignatius Quill",
-    "title": "Scientist, expelled from 3 universities",
+    "id": "steve",
+    "name": "Steve",
+    "title": "Working through the dinner party",
     "traits": [
-      "Hair like he licked a socket",
-      "Enormous round spectacles",
-      "Has a formula for the perfect murder"
+      "Laptop covered in stickers",
+      "Glasses down, one eyebrow up",
+      "Keeps a spreadsheet of everyone's alibis"
     ],
-    "catchphrase": "Statistically, it was one of YOU.",
-    "avatar": "/games/murder-dinner-party/cards/ignatius-quill.svg",
-    "silhouette": "/games/murder-dinner-party/cards/ignatius-quill-sil.svg"
+    "catchphrase": "Hang on, let me just finish this email.",
+    "avatar": "/games/murder-dinner-party/cards/steve.webp",
+    "face": "/games/murder-dinner-party/cards/steve-face.webp",
+    "eyes": "/games/murder-dinner-party/cards/steve-eyes.webp",
+    "silhouette": "/games/murder-dinner-party/cards/steve-sil.png"
   },
   {
-    "id": "valentina-vex",
-    "name": "Countess Valentina Vex",
-    "title": "Aristocrat, widowed seven times",
+    "id": "brandon",
+    "name": "Brandon",
+    "title": "The life of the party",
     "traits": [
-      "Gigantic frilled collar",
-      "Tiara she claims is \"only borrowed\"",
-      "Every husband died at dinner"
+      "Champagne overflowing, always",
+      "Brought a tiny plus-one on his shoulders",
+      "Laughs loudest at his own jokes"
     ],
-    "catchphrase": "Darling, I was merely holding the knife.",
-    "avatar": "/games/murder-dinner-party/cards/valentina-vex.svg",
-    "silhouette": "/games/murder-dinner-party/cards/valentina-vex-sil.svg"
+    "catchphrase": "Cheers to the host! ...Oh. Oh no.",
+    "avatar": "/games/murder-dinner-party/cards/brandon.webp",
+    "face": "/games/murder-dinner-party/cards/brandon-face.webp",
+    "eyes": "/games/murder-dinner-party/cards/brandon-eyes.webp",
+    "silhouette": "/games/murder-dinner-party/cards/brandon-sil.png"
+  },
+  {
+    "id": "stranger",
+    "name": "The Mysterious Stranger",
+    "title": "Nobody remembers inviting them",
+    "traits": [
+      "Gold masquerade mask",
+      "Top hat with a feather",
+      "Silver cane with a dragon's head"
+    ],
+    "catchphrase": "We've met before. You just don't remember.",
+    "avatar": "/games/murder-dinner-party/cards/stranger.webp",
+    "face": "/games/murder-dinner-party/cards/stranger-face.webp",
+    "eyes": "/games/murder-dinner-party/cards/stranger-eyes.webp",
+    "silhouette": "/games/murder-dinner-party/cards/stranger-sil.png"
   }
 ]

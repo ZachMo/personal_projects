@@ -1,0 +1,66 @@
+/* Kings & Lords: the look shared by the host screen and phones.
+   Stark black and white, like the original cards, with royal gold. */
+
+:root {
+  --night: #0b0b0d;
+  --wood: #141417;
+  --panel: #1a1a1f;
+  --panel-2: #24242b;
+  --line: rgba(232, 196, 92, 0.2);
+  --line-strong: rgba(232, 196, 92, 0.5);
+  --gold: #e8c45c;
+  --gold-hi: #ffe08a;
+  --gold-lo: #8f7426;
+  --parchment: #f4f1ea;
+  --ink: #f4f1ea;
+  --ink-2: #bdb8ad;
+  --muted: #858079;
+  --blood: #a3192a;
+  --blood-hi: #e2475a;
+  --royal: #5b3fd1;
+  --serif: 'Cinzel', 'Playfair Display', Georgia, serif;
+}
+
+body {
+  background:
+    radial-gradient(ellipse 70% 50% at 50% -10%, rgba(232, 196, 92, 0.12), transparent 70%),
+    radial-gradient(ellipse 60% 60% at 50% 120%, rgba(91, 63, 209, 0.16), transparent 70%),
+    var(--night);
+}
+
+.kl-gold::before { content: '🪙'; margin-right: 0.25em; font-size: 0.85em; }
+.kl-gold { font-family: var(--ui); font-weight: 800; color: var(--gold-hi); white-space: nowrap; }
+
+/* Card face */
+.klc {
+  --w: 11rem;
+  position: relative;
+  width: var(--w);
+  aspect-ratio: 5 / 7;
+  background: #fbfaf7;
+  color: #111;
+  border-radius: calc(var(--w) * 0.07);
+  border: calc(var(--w) * 0.035) solid #111;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15), 0 12px 30px rgba(0, 0, 0, 0.5);
+  padding: calc(var(--w) * 0.06) calc(var(--w) * 0.07);
+  display: flex;
+  flex-direction: column;
+  font-family: var(--ui);
+  font-size: calc(var(--w) * 0.068);
+  line-height: 1.25;
+  overflow: hidden;
+  text-align: left;
+}
+.klc.king { background: #111; color: #f4f1ea; border-color: var(--gold); }
+.klc-top { display: flex; justify-content: space-between; align-items: center; }
+.klc-deck { font-size: 0.7em; font-weight: 800; letter-spacing: 0.18em; text-transform: uppercase; opacity: 0.55; }
+.klc.king .klc-deck { color: var(--gold); opacity: 1; }
+.klc-name { font-family: 'Montserrat', var(--ui); font-weight: 900; text-transform: uppercase; font-size: 1.35em; line-height: 1.02; margin: 0.2em 0 0.15em; letter-spacing: 0.01em; }
+.klc-icon { font-size: 2.3em; line-height: 1; margin: 0.1em 0 0.2em; }
+.klc-text { flex: 1; overflow: hidden; }
+.klc-text p { margin: 0; font-weight: 600; }
+.klc-text hr { border: 0; border-top: 0.18em dotted currentColor; margin: 0.35em 0; opacity: 0.6; }
+.klc.picked .klc-opt:not(.on) { opacity: 0.35; }
+.klc.back { background: #111; border-color: #333; align-items: center; justify-content: center; }
+.klc-back { color: var(--gold); font-size: 3.4em; }
+.klc.dim { opacity: 0.45; filter: grayscale(0.4); }

@@ -3,8 +3,9 @@
 // To add a game, write its module under games/<id>/game.js and list it here.
 
 const murderDinnerParty = require('../games/murder-dinner-party/game');
+const kingsAndLords = require('../games/kings-and-lords/game');
 
-const GAMES = [murderDinnerParty];
+const GAMES = [murderDinnerParty, kingsAndLords];
 
 const byId = new Map(GAMES.map((g) => [g.id, g]));
 

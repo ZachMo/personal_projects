@@ -63,12 +63,6 @@ textarea, input { -webkit-user-select: text; user-select: text; }
 .role-icon { font-size: 4.4rem; }
 .role p { color: var(--ink-2); }
 
-.story { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
-.story p { font-family: var(--serif); font-size: 1.15rem; animation: fade-up 0.6s ease both; }
-.story p:nth-child(2) { animation-delay: 0.3s; }
-.story p:nth-child(3) { animation-delay: 0.6s; }
-.story p:nth-child(4) { animation-delay: 0.9s; }
-.story p:nth-child(5) { animation-delay: 1.2s; }
 
 /* Detective waiting */
 .suspect-list { display: grid; gap: 8px; }
@@ -128,3 +122,82 @@ textarea, input { -webkit-user-select: text; user-select: text; }
 .end.win h1 { color: var(--good); }
 .end.lose h1 { color: var(--blood-hi); }
 .end a.btn { text-align: center; text-decoration: none; }
+
+/* Round 1: the sentence builder */
+.tpls { display: grid; gap: 8px; }
+.tpl { text-align: left; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--parchment); font: 500 1.12rem/1.3 var(--serif); cursor: pointer; }
+.tpl:active { background: var(--panel-2); }
+.tpl .gap { color: var(--gold); letter-spacing: 0.05em; }
+.sentence { text-align: center; font: 500 1.4rem/2 var(--serif); color: var(--parchment); padding: 6px 0; }
+.blank-btn { display: inline-block; min-width: 4.5em; margin: 0 2px; padding: 0 10px; border: 0; border-bottom: 3px solid var(--gold); border-radius: 8px 8px 2px 2px; background: rgba(212, 175, 55, 0.08); color: var(--gold-hi); font: 700 1.3rem/1.5 var(--serif); cursor: pointer; }
+.blank-btn.on { background: rgba(212, 175, 55, 0.28); box-shadow: 0 0 0 2px var(--gold); }
+.slot-name { text-align: center; }
+.wchips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.wchip { padding: 10px 14px; min-height: 44px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--panel); color: var(--parchment); font: 600 1.05rem var(--ui); cursor: pointer; }
+.wchip.on { background: var(--gold); color: #1a1208; border-color: var(--gold-hi); }
+.row-btns { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 4px; }
+
+/* Round 2: the glimpse */
+.glimpse { width: 46%; max-width: 200px; align-self: center; aspect-ratio: 1; image-rendering: pixelated; border-radius: 10px; filter: blur(1.5px) brightness(0.9); box-shadow: 0 0 0 2px var(--gold-lo), 0 10px 30px rgba(0, 0, 0, 0.5); }
+
+/* Questioning */
+.alibis { display: grid; gap: 8px; }
+.alibi { padding: 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--panel); color: var(--parchment); font: 600 1.15rem var(--serif); cursor: pointer; text-transform: capitalize; }
+.alibi.on { border-color: var(--blood-hi); background: rgba(179, 32, 46, 0.25); box-shadow: 0 0 18px rgba(224, 65, 79, 0.3); }
+.questioned { text-align: center; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; padding: 14px; display: grid; gap: 6px; }
+.pick-mini { width: 100%; text-align: left; color: inherit; font: inherit; cursor: pointer; border-width: 2px; }
+.pick-mini.on { border-color: var(--gold-hi); background: var(--panel-2); box-shadow: 0 0 0 2px var(--gold); }
+.suspect-list:has(.pick-mini) { padding-bottom: 80px; }
+.notes { display: grid; gap: 2px; font-size: 0.95rem; color: var(--ink-2); padding: 0 4px; }
+.notes b { color: var(--gold-hi); }
+
+/* Before the game: eyes only. At the role reveal: the whole portrait. */
+.eyes-me { max-width: 300px; margin: 0 auto; width: 100%; }
+.me-portrait { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.me-portrait img { width: 62%; max-width: 240px; aspect-ratio: 5 / 6; object-fit: cover; border-radius: 14px; border: 2px solid var(--gold); }
+.me-portrait b { font-family: var(--serif); color: var(--gold-hi); font-size: 1.2rem; }
+
+/* Lobby catchphrase */
+.catch-form { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; align-items: center; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 14px; padding: 12px; }
+.catch-form label, .catch-form p { grid-column: 1 / -1; margin: 0; }
+.catch-form input { min-width: 0; font: inherit; font-size: 1rem; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: rgba(0, 0, 0, 0.35); color: var(--parchment); }
+
+/* Recap between rounds */
+.recap-card { text-align: center; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 16px; padding: 18px 16px; }
+.recap-card h2 { font-size: 1.8rem; margin: 4px 0 8px; }
+.recap-card p { color: var(--ink-2); }
+
+/* Drawing: the whole screen fits the phone, and the canvas takes what's left. */
+.screen.fit { height: calc(100dvh - var(--bar-h, 57px)); overflow: hidden; gap: 10px; padding-top: 10px; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.glimpse-row { display: flex; gap: 12px; align-items: center; }
+.glimpse-row .glimpse { width: 84px; flex: none; align-self: center; }
+.glimpse-row p { color: var(--ink-2); font-size: 1.05rem; line-height: 1.3; }
+.glimpse-row b { color: var(--gold-hi); font-family: var(--serif); font-size: 1.15rem; }
+.fit .killer-note { padding: 8px 12px; font-size: 1rem; }
+.fit #pad { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.fit .pad-wrap { flex: 1; min-height: 0; container-type: size; align-items: center; }
+.fit .pad { width: 100%; width: min(100cqw, 100cqh); max-width: none; }
+.fit .pad-tools { margin-top: 0; gap: 6px; }
+.fit .swatches, .fit .brushes { flex-wrap: nowrap; gap: 6px; }
+.fit .swatch { width: 36px; height: 36px; }
+.fit .brush, .fit .tool { height: 38px; min-width: 38px; padding: 0 12px; }
+
+/* Round 1: shorter, with the Submit button always in reach. */
+#builder { display: flex; flex-direction: column; gap: 10px; }
+.sentence { font-size: 1.3rem; line-height: 1.9; padding: 0; }
+.wchips { gap: 6px; }
+.wchip { padding: 7px 12px; min-height: 40px; font-size: 1rem; }
+.builder-submit { position: sticky; bottom: 0; padding: 10px 0 max(10px, env(safe-area-inset-bottom)); background: linear-gradient(0deg, var(--night) 70%, rgba(13, 9, 7, 0)); }
+
+/* Verdict: one compact row per suspect. */
+.file { padding: 8px; gap: 0; }
+.file-row { display: flex; gap: 10px; align-items: center; }
+.file-face { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; object-position: top; flex: none; border: 1px solid var(--gold-lo); }
+.file-main { flex: 1; min-width: 0; }
+.file-main b { display: block; font-family: var(--serif); color: var(--gold-hi); font-size: 1.05rem; }
+.file-main b .w { color: var(--parchment); font-weight: 600; font-size: 0.95rem; }
+.file-main p { font: 0.95rem/1.25 var(--serif); color: var(--parchment); margin-top: 2px; }
+.file .notes { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; font: 600 0.82rem var(--ui); color: var(--gold-hi); }
+.file .clue-draw { width: 64px; height: 64px; flex: none; }
+.file .clue-draw img { width: 100%; height: 100%; object-fit: contain; background: #fff; border-radius: 8px; }
+.file .clue-draw .blank { width: 100%; height: 100%; }

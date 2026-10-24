@@ -4,6 +4,16 @@
 // (viewFor), so a phone or the host screen never receives anything it should
 // not show. Phases run in a straight line; each ends at its deadline or as
 // soon as everyone it waits on has submitted.
+//
+// Every suspect has an alibi: a room and a weapon. The killer's are the
+// murder room and weapon. Innocent suspects' are others, mostly the decoys
+// whose words are in round 1's word list.
+// Round 1: suspects fill the blanks of a sentence the game gives them, to
+// describe the room. Round 2: witnesses see only a pixelated glimpse of the
+// weapon and draw it. After each of those, the Detective picks the odd one out
+// and then questions up to a third of the suspects, who give their alibi room
+// (round 1) or weapon (round 2). Round 3: everyone describes the killer's
+// silhouette in one word.
 
 const fs = require('fs');
 const path = require('path');
@@ -20,28 +30,39 @@ const ms = (n) => Math.round(n * SCALE);
 
 const DURATION = {
   ROLE_REVEAL: 5000,
-  INTRO: 22000,
-  R1_ANSWER: 60000,
+  INTRO: 60000, // the host ends it when the narrator finishes
+  R1_ANSWER: 120000,
   R1_PICK: 45000,
-  R2_DRAW: 75000,
+  R1_ASK: 30000,
+  R1_RECAP: 45000,
+  R2_DRAW: 180000,
   R2_PICK: 45000,
-  R3_WORD: 30000,
-  VERDICT: 60000,
+  R2_ASK: 30000,
+  R2_RECAP: 45000,
+  R3_WORD: 120000,
+  VERDICT: 75000,
 };
+const ASK_READ_MS = 12000; // time to read the answers before the next round
 // Reveal sequence: drumroll, killer, round 1, round 2, round 3, Detective's score.
-const REVEAL_STEPS = [4000, 7000, 11000, 11000, 9000, 9000];
+const REVEAL_STEPS = [4000, 12000, 13000, 13000, 9000, 9000];
 const GRACE_MS = 1500; // pause after the last submission, so a final edit still lands
 const DETECTIVE_GONE_MS = ms(90 * 1000);
 const KILLER_FLEE_MS = ms(60 * 1000);
 
 const SUBMIT_PHASES = ['R1_ANSWER', 'R2_DRAW', 'R3_WORD'];
-const DETECTIVE_PHASES = ['R1_PICK', 'R2_PICK', 'VERDICT'];
-const ORDER = ['ROLE_REVEAL', 'INTRO', 'R1_ANSWER', 'R1_PICK', 'R2_DRAW', 'R2_PICK', 'R3_WORD', 'VERDICT', 'REVEAL', 'END'];
+const DETECTIVE_PHASES = ['R1_PICK', 'R1_ASK', 'R2_PICK', 'R2_ASK', 'VERDICT'];
+const ORDER = ['ROLE_REVEAL', 'INTRO', 'R1_ANSWER', 'R1_PICK', 'R1_ASK', 'R1_RECAP', 'R2_DRAW', 'R2_PICK', 'R2_ASK', 'R2_RECAP', 'R3_WORD', 'VERDICT', 'REVEAL', 'END'];
+// After each interrogation, a recap of the round and what comes next.
+const RECAP_PHASES = ['R1_RECAP', 'R2_RECAP'];
 const LABELS = 'ABCDEFGH';
 const SAID_NOTHING = '(said nothing)';
 const RANKS = ['Hopeless Clouseau', 'Lucky Guess Larry', 'Competent Inspector', 'Legendary Detective'];
 
-const limits = { text: 80, word: 20, pngBytes: 150 * 1024 };
+const SLOTS = Object.keys(prompts.r1.slots);
+const DECOYS = 3; // other rooms or weapons offered beside the real one
+const WORDS_PER_ROOM = 4; // words each candidate room adds to a slot's word list
+
+const limits = { word: 20, pngBytes: 150 * 1024 };
 
 // ---------- small helpers ----------
 
@@ -64,32 +85,56 @@ function drawFrom(store, key, list) {
 }
 
 const fill = (template, vars) => template.replace(/\{(\w+)\}/g, (_, k) => (k in vars ? vars[k] : `{${k}}`));
+const slotsOf = (template) => [...template.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+
+// The real thing plus a few random others, in random order.
+function withDecoys(real, list) {
+  return shuffle([real, ...shuffle(list.filter((x) => x.id !== real.id)).slice(0, DECOYS)]);
+}
+
+// The words suspects may use in round 1: some from each candidate room, plus a
+// few that fit anywhere. Everyone gets the same list, so it gives the killer a
+// fair hint (one of four rooms) and no more.
+function buildPalette(rooms) {
+  const palette = {};
+  for (const slot of SLOTS) {
+    const words = new Set();
+    for (const room of rooms) for (const w of shuffle(room.words[slot] || []).slice(0, WORDS_PER_ROOM)) words.add(w);
+    for (const w of prompts.r1.filler[slot] || []) words.add(w);
+    palette[slot] = shuffle([...words]);
+  }
+  return palette;
+}
 
 const cardById = new Map(cards.map((c) => [c.id, c]));
 
-// Silhouettes go to phones inline, so the file name (which names the character) never travels.
-const silCache = new Map();
-function silhouetteData(card) {
-  if (silCache.has(card.id)) return silCache.get(card.id);
-  let out = card.silhouette;
+// Images go to phones inline, so a file name (which names the character or
+// weapon) never travels.
+const imgCache = new Map();
+function dataUrl(file, fallback) {
+  if (imgCache.has(file)) return imgCache.get(file);
+  let out = fallback;
   try {
-    const file = path.join(__dirname, 'cards', path.basename(card.silhouette));
     const ext = path.extname(file).slice(1).toLowerCase();
     const mime = ext === 'svg' ? 'image/svg+xml' : ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
     out = `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
   } catch (err) {
-    console.warn(`Silhouette for ${card.id} not found; sending its path instead.`);
+    console.warn(`Image ${path.basename(file)} not found.`);
   }
-  silCache.set(card.id, out);
+  imgCache.set(file, out);
   return out;
 }
+const silhouetteData = (card) => dataUrl(path.join(__dirname, 'cards', path.basename(card.silhouette)), card.silhouette);
+const weaponBlur = (w) => dataUrl(path.join(__dirname, 'content', 'weapons', `${w.id}-blur.png`), null);
+const weaponImage = (w) => dataUrl(path.join(__dirname, 'content', 'weapons', `${w.id}.png`), null);
 
 // Check a drawing and rebuild it with only the image chunks, so no text or
 // metadata rides along. Returns a clean data URL, or null if it isn't a PNG.
-function cleanPng(dataUrl) {
+function cleanPng(url) {
   const prefix = 'data:image/png;base64,';
-  if (typeof dataUrl !== 'string' || !dataUrl.startsWith(prefix)) return null;
-  const b64 = dataUrl.slice(prefix.length);
+  if (typeof url !== 'string' || !url.startsWith(prefix)) return null;
+  const b64 = url.slice(prefix.length);
   if (!/^[A-Za-z0-9+/]+=*$/.test(b64)) return null;
   const buf = Buffer.from(b64, 'base64');
   if (buf.length > limits.pngBytes || buf.length < 8) return null;
@@ -147,19 +192,30 @@ class MurderGame {
     this.suspectIds = this.playerIds.filter((id) => id !== this.detectiveId);
     const liveSuspects = players.filter((p) => p.connected && p.id !== this.detectiveId).map((p) => p.id);
     this.killerId = pick(liveSuspects.length ? liveSuspects : this.suspectIds);
+    // Playtest only: MDP_DETECTIVE and MDP_KILLER pick the roles by card id.
+    const forced = (name) => players.find((p) => p.cardId === process.env[name]);
+    if (forced('MDP_DETECTIVE')) {
+      this.detectiveId = forced('MDP_DETECTIVE').id;
+      this.suspectIds = this.playerIds.filter((id) => id !== this.detectiveId);
+    }
+    if (forced('MDP_KILLER') && forced('MDP_KILLER').id !== this.detectiveId) this.killerId = forced('MDP_KILLER').id;
+    if (!this.suspectIds.includes(this.killerId)) this.killerId = pick(this.suspectIds);
+    this.maxAsk = Math.max(1, Math.floor(this.suspectIds.length / 3));
 
-    const victim = drawFrom(store, 'victims', victims);
-    this.secret = {
-      location: drawFrom(store, 'locations', locations),
-      weapon: drawFrom(store, 'weapons', weapons),
-      victimId: victim.id,
-    };
-    this.victim = victim;
-    this.verb = pick(prompts.r1.verbs);
+    this.victim = drawFrom(store, 'victims', victims);
+    this.location = drawFrom(store, 'locations', locations);
+    this.weapon = drawFrom(store, 'weapons', weapons);
+    this.roomChoices = withDecoys(this.location, locations);
+    this.weaponChoices = withDecoys(this.weapon, weapons);
+    this.palette = buildPalette(this.roomChoices);
+    this.alibis = this.dealAlibis();
+    // Each suspect gets a sentence to fill in, as different from each other as the list allows.
+    const tpls = shuffle(prompts.r1.templates.map((_, i) => i));
+    this.templateOf = Object.fromEntries(this.suspectIds.map((id, i) => [id, tpls[i % tpls.length]]));
 
     this.rounds = {
-      r1: { answers: {}, order: [], pick: null },
-      r2: { drawings: {}, order: [], pick: null },
+      r1: { answers: {}, raw: {}, order: [], pick: null, asked: null },
+      r2: { drawings: {}, order: [], pick: null, asked: null },
       r3: { words: {}, order: [] },
     };
     this.verdictPick = null;
@@ -221,6 +277,11 @@ class MurderGame {
         return this.setPhase('R1_PICK');
       }
       case 'R1_PICK':
+        return this.setPhase('R1_ASK');
+      case 'R1_ASK':
+        this.closeQuestioning('r1');
+        return this.setPhase('R1_RECAP');
+      case 'R1_RECAP':
         return this.setPhase('R2_DRAW');
       case 'R2_DRAW': {
         const { r2 } = this.rounds;
@@ -229,6 +290,11 @@ class MurderGame {
         return this.setPhase('R2_PICK');
       }
       case 'R2_PICK':
+        return this.setPhase('R2_ASK');
+      case 'R2_ASK':
+        this.closeQuestioning('r2');
+        return this.setPhase('R2_RECAP');
+      case 'R2_RECAP':
         return this.setPhase('R3_WORD');
       case 'R3_WORD': {
         const { r3 } = this.rounds;
@@ -266,6 +332,53 @@ class MurderGame {
     const total = (r1 ? 1 : 0) + (r2 ? 1 : 0) + (final ? 1 : 0);
     this.score = { r1, r2, final, total, rank: RANKS[total] };
     this.winner = final ? 'detective' : 'killer';
+  }
+
+  // -- questioning --
+
+  // The killer's alibi is the murder room and weapon. Innocent suspects get
+  // others, the decoys first, so a questioned innocent names a room or weapon
+  // that fits some of the clues.
+  dealAlibis() {
+    const deal = (real, decoys, all) => {
+      const pool = [
+        ...shuffle(decoys.filter((x) => x.id !== real.id)),
+        ...shuffle(all.filter((x) => x.id !== real.id && !decoys.some((d) => d.id === x.id))),
+      ];
+      return pool;
+    };
+    const rooms = deal(this.location, this.roomChoices, locations);
+    const arms = deal(this.weapon, this.weaponChoices, weapons);
+    const out = {};
+    let i = 0;
+    for (const id of shuffle(this.suspectIds)) {
+      if (id === this.killerId) out[id] = { room: this.location, weapon: this.weapon };
+      else { out[id] = { room: rooms[i], weapon: arms[i] }; i++; }
+    }
+    return out;
+  }
+
+  // What a suspect says when questioned: their alibi room or weapon.
+  answerOf(round, id) {
+    const a = this.alibis[id];
+    return round === 'r1' ? a.room : a.weapon;
+  }
+
+  closeQuestioning(round) {
+    const r = this.rounds[round];
+    if (!r.asked) r.asked = [];
+  }
+
+  // The answers the Detective heard, by suspect.
+  testimony(round) {
+    const r = this.rounds[round];
+    return (r.asked || []).map((id) => ({ playerId: id, answer: this.answerOf(round, id).name }));
+  }
+
+  catchphraseOf(id) {
+    const p = this.room.players.find((x) => x.id === id);
+    const c = cardById.get(this.cardOf(id));
+    return (p && p.catchphrase) || (c && c.catchphrase) || '';
   }
 
   // -- who has to act --
@@ -340,6 +453,8 @@ class MurderGame {
     if (this.isConnected(this.killerId) || this.phase === 'REVEAL' || this.phase === 'END') return;
     this.fled = true;
     this.winner = null;
+    this.closeQuestioning('r1');
+    this.closeQuestioning('r2');
     this.setPhase('END', 0);
   }
 
@@ -351,6 +466,7 @@ class MurderGame {
 
   handle(event, actor, payload) {
     const { player } = actor;
+    const isDetective = player && player.id === this.detectiveId;
     switch (event) {
       case 'answer:submit': {
         if (!player || !this.suspectIds.includes(player.id)) return { ok: false, error: 'Only suspects answer.' };
@@ -361,17 +477,42 @@ class MurderGame {
         return result;
       }
       case 'pick:submit': {
-        if (!player || player.id !== this.detectiveId) return { ok: false, error: 'Only the Detective picks.' };
+        if (!isDetective) return { ok: false, error: 'Only the Detective picks.' };
         const result = this.acceptPick(payload);
         if (!result.ok) return result;
         this.schedule(ms(600));
         this.ctx.broadcast();
         return result;
       }
+      case 'ask:submit': {
+        if (!isDetective) return { ok: false, error: 'Only the Detective asks questions.' };
+        const round = this.phase === 'R1_ASK' ? 'r1' : this.phase === 'R2_ASK' ? 'r2' : null;
+        if (!round) return { ok: false, error: 'Not questioning right now.' };
+        const r = this.rounds[round];
+        if (r.asked) return { ok: false, error: 'Already asked.' };
+        const ids = Array.isArray(payload.suspectIds) ? [...new Set(payload.suspectIds)] : [];
+        if (ids.length > this.maxAsk) return { ok: false, error: `You can question ${this.maxAsk} at most.` };
+        if (!ids.every((id) => this.suspectIds.includes(id))) return { ok: false, error: 'Pick from the suspects.' };
+        r.asked = ids;
+        // Time to read the answers, then on to the next round.
+        this.deadline = Date.now() + ms(ids.length ? ASK_READ_MS : 1500);
+        this.schedule(this.deadline - Date.now());
+        this.ctx.broadcast();
+        return { ok: true };
+      }
+      case 'ask:done': {
+        if (!isDetective) return { ok: false, error: 'Only the Detective can move on.' };
+        const round = this.phase === 'R1_ASK' ? 'r1' : this.phase === 'R2_ASK' ? 'r2' : null;
+        if (!round || !this.rounds[round].asked) return { ok: false, error: 'Not yet.' };
+        this.schedule(0);
+        return { ok: true };
+      }
       case 'mdp:skip': {
         // Host or VIP can hurry along the story beats, never a phase someone is working in.
-        if (!actor.isHost && !actor.isVip) return { ok: false, error: 'Only the host or VIP can skip.' };
-        if (!['ROLE_REVEAL', 'INTRO', 'REVEAL'].includes(this.phase)) return { ok: false, error: 'Nothing to skip.' };
+        // The Detective can also end a recap.
+        const talk = RECAP_PHASES.includes(this.phase);
+        if (!actor.isHost && !actor.isVip && !(talk && isDetective)) return { ok: false, error: 'Only the host or VIP can skip.' };
+        if (!['ROLE_REVEAL', 'INTRO', 'REVEAL', ...RECAP_PHASES].includes(this.phase)) return { ok: false, error: 'Nothing to skip.' };
         this.schedule(0);
         return { ok: true };
       }
@@ -389,11 +530,18 @@ class MurderGame {
 
   acceptAnswer(id, payload) {
     if (this.phase === 'R1_ANSWER') {
-      if (typeof payload.text !== 'string') return { ok: false, error: 'Write an answer.' };
-      const text = payload.text.replace(/\s+/g, ' ').trim();
-      if (!text) return { ok: false, error: 'Write an answer.' };
-      if (text.length > limits.text) return { ok: false, error: `Keep it under ${limits.text} characters.` };
+      const t = this.templateOf[id];
+      const template = prompts.r1.templates[t];
+      const slots = slotsOf(template);
+      const words = Array.isArray(payload.words) ? payload.words : [];
+      if (words.length !== slots.length) return { ok: false, error: 'Fill in every blank.' };
+      for (let i = 0; i < slots.length; i++) {
+        if (!this.palette[slots[i]].includes(words[i])) return { ok: false, error: 'Use only the words on your screen.' };
+      }
+      let i = 0;
+      const text = capital(template.replace(/\{(\w+)\}/g, () => words[i++]));
       this.rounds.r1.answers[id] = text;
+      this.rounds.r1.raw[id] = { template: t, words };
       return { ok: true };
     }
     if (this.phase === 'R2_DRAW') {
@@ -434,14 +582,6 @@ class MurderGame {
 
   // -- what each client may see --
 
-  r1Prompt(forKiller) {
-    return fill(prompts.r1.template, { verb: this.verb, location: forKiller ? prompts.r1.killerLocation : this.secret.location });
-  }
-
-  r2Prompt(forKiller) {
-    return fill(prompts.r2.template, { weapon: forKiller ? prompts.r2.killerWeapon : this.secret.weapon });
-  }
-
   // Shuffled, labelled, nameless. The same order for every client.
   anonEntries(round) {
     if (round === 'r1') return this.rounds.r1.order.map((id, i) => ({ label: LABELS[i], text: this.rounds.r1.answers[id] }));
@@ -456,17 +596,20 @@ class MurderGame {
   revealData() {
     const k = this.killerId;
     const { r1, r2, r3 } = this.rounds;
+    const said = (round, id) => this.answerOf(round, id).name;
     return {
       killerId: k,
       detectiveId: this.detectiveId,
       fled: this.fled,
       killerSilhouette: silhouetteData(cardById.get(this.cardOf(k))),
-      secret: { location: this.secret.location, weapon: this.secret.weapon },
+      secret: { location: this.location.name, weapon: this.weapon.name },
+      weaponImage: weaponImage(this.weapon),
+      killerCatchphrase: this.catchphraseOf(k),
       victim: { name: this.victim.name, bio: this.victim.bio },
-      prompts: { r1: this.r1Prompt(false), r2: this.r2Prompt(false), r3: prompts.r3.template },
-      r1: r1.order.map((id, i) => ({ label: LABELS[i], playerId: id, text: r1.answers[id], isKiller: id === k })),
+      prompts: { r3: prompts.r3.template },
+      r1: r1.order.map((id, i) => ({ label: LABELS[i], playerId: id, text: r1.answers[id], isKiller: id === k, said: said('r1', id), asked: (r1.asked || []).includes(id) })),
       r1Pick: this.labelOf('r1', r1.pick),
-      r2: r2.order.map((id, i) => ({ label: LABELS[i], playerId: id, png: r2.drawings[id], isKiller: id === k })),
+      r2: r2.order.map((id, i) => ({ label: LABELS[i], playerId: id, png: r2.drawings[id], isKiller: id === k, said: said('r2', id), asked: (r2.asked || []).includes(id) })),
       r2Pick: this.labelOf('r2', r2.pick),
       r3: r3.order.map((id) => ({ playerId: id, word: r3.words[id], isKiller: id === k })),
       verdictPick: this.verdictPick,
@@ -487,6 +630,7 @@ class MurderGame {
       victim: { name: this.victim.name, bio: this.victim.bio },
       intro: prompts.intro.map((line) => fill(line, { victim: this.victim.name, bio: this.victim.bio })),
       suspectCount: this.suspectIds.length,
+      maxAsk: this.maxAsk,
     };
 
     // After the verdict there are no secrets left.
@@ -509,23 +653,55 @@ class MurderGame {
     return { ...v, ...(isDetective ? this.detectiveView() : this.suspectView(player.id, isKiller)) };
   }
 
+  // What questioned suspects said, by player. Public: it shows on their cards on the big screen.
+  publicTestimony() {
+    const out = {};
+    for (const [round, key] of [['r1', 'room'], ['r2', 'weapon']]) {
+      for (const id of this.rounds[round].asked || []) {
+        const a = this.answerOf(round, id);
+        out[id] = out[id] || {};
+        out[id][key] = a.name;
+        if (key === 'weapon') out[id].weaponImage = weaponImage(a);
+      }
+    }
+    return out;
+  }
+
   hostView() {
-    const v = {};
+    const v = { detectiveId: this.detectiveId, suspectIds: this.suspectIds, testimony: this.publicTestimony() };
+    const subs = this.submissions();
+    if (subs) v.doneIds = this.suspectIds.filter((id) => id in subs);
     switch (this.phase) {
-      case 'R1_ANSWER':
-        v.prompt = this.r1Prompt(true); // the crime scene, never the location
-        break;
       case 'R1_PICK':
         v.entries = this.anonEntries('r1');
         break;
       case 'R2_PICK':
         v.entries = this.anonEntries('r2');
         break;
+      case 'R1_ASK':
+      case 'R2_ASK':
+        v.asked = this.rounds[this.phase === 'R1_ASK' ? 'r1' : 'r2'].asked;
+        break;
+      case 'R1_RECAP':
+      case 'R2_RECAP': {
+        // The round again, still nameless, and who was questioned.
+        const round = this.phase === 'R1_RECAP' ? 'r1' : 'r2';
+        v.entries = this.anonEntries(round);
+        v.asked = this.rounds[round].asked;
+        break;
+      }
       case 'R3_WORD':
         v.prompt = prompts.r3.template;
         break;
       case 'VERDICT':
-        v.words = this.rounds.r3.order.map((id) => this.rounds.r3.words[id]);
+        // Everything each suspect gave, by name, for the Detective to weigh.
+        v.board = this.suspectIds.map((id) => ({
+          playerId: id,
+          ...(v.testimony[id] || {}),
+          r1: this.rounds.r1.answers[id],
+          r2: this.rounds.r2.drawings[id],
+          r3: this.rounds.r3.words[id],
+        }));
         break;
       default:
     }
@@ -534,6 +710,7 @@ class MurderGame {
 
   detectiveView() {
     const v = { suspectIds: this.suspectIds };
+    const notes = { r1: this.rounds.r1.asked ? this.testimony('r1') : [], r2: this.rounds.r2.asked ? this.testimony('r2') : [] };
     switch (this.phase) {
       case 'R1_PICK':
         v.entries = this.anonEntries('r1');
@@ -543,12 +720,25 @@ class MurderGame {
         v.entries = this.anonEntries('r2');
         v.myPick = this.labelOf('r2', this.rounds.r2.pick);
         break;
+      case 'R1_ASK':
+      case 'R2_ASK': {
+        const round = this.phase === 'R1_ASK' ? 'r1' : 'r2';
+        v.asked = this.rounds[round].asked;
+        if (v.asked) v.testimony = notes[round];
+        break;
+      }
+      case 'R1_RECAP':
+      case 'R2_RECAP':
+        v.notes = [...notes.r1.map((n) => ({ ...n, round: 1 })), ...notes.r2.map((n) => ({ ...n, round: 2 }))];
+        break;
       case 'VERDICT':
         v.dossier = this.suspectIds.map((id) => ({
           playerId: id,
           r1: this.rounds.r1.answers[id],
           r2: this.rounds.r2.drawings[id],
           r3: this.rounds.r3.words[id],
+          said1: (notes.r1.find((n) => n.playerId === id) || {}).answer || null,
+          said2: (notes.r2.find((n) => n.playerId === id) || {}).answer || null,
         }));
         v.myPick = this.verdictPick;
         break;
@@ -559,17 +749,34 @@ class MurderGame {
 
   suspectView(id, isKiller) {
     const v = {};
+    // While the Detective picks and questions. Innocent suspects know their
+    // alibi. The killer's is the truth, which they don't know yet.
+    const alibi = (round) => {
+      const r = this.rounds[round];
+      const out = { asked: r.asked ? r.asked.includes(id) : null };
+      if (!isKiller) out.mine = this.answerOf(round, id).name;
+      if (out.asked) out.said = this.answerOf(round, id).name;
+      return out;
+    };
     switch (this.phase) {
       case 'R1_ANSWER':
-        v.prompt = this.r1Prompt(isKiller);
-        if (!isKiller) v.location = this.secret.location;
-        v.mine = this.rounds.r1.answers[id] ?? null;
-        v.maxLen = limits.text;
+        if (!isKiller) v.location = this.location.name;
+        v.template = prompts.r1.templates[this.templateOf[id]];
+        v.slotNames = prompts.r1.slots;
+        v.palette = this.palette;
+        v.mine = this.rounds.r1.raw[id] ? { ...this.rounds.r1.raw[id], text: this.rounds.r1.answers[id] } : null;
+        break;
+      case 'R1_PICK':
+      case 'R1_ASK':
+        v.alibi = alibi('r1');
         break;
       case 'R2_DRAW':
-        v.prompt = this.r2Prompt(isKiller);
-        v.weapon = isKiller ? prompts.r2.killerWeapon : this.secret.weapon;
+        if (!isKiller) v.glimpse = weaponBlur(this.weapon);
         v.mine = this.rounds.r2.drawings[id] ?? null;
+        break;
+      case 'R2_PICK':
+      case 'R2_ASK':
+        v.alibi = alibi('r2');
         break;
       case 'R3_WORD':
         v.prompt = prompts.r3.template;
@@ -600,9 +807,9 @@ module.exports = {
   pitch: 'A rich old man is dead. Everyone saw it. One guest is bluffing.',
   minPlayers: 4,
   maxPlayers: 8,
-  minutes: '10–12',
+  minutes: '12–15',
   cards,
   createGame: (room, ctx, opts) => new MurderGame(room, ctx, opts),
   // For tests.
-  _internals: { cleanPng, shuffle, drawFrom, DURATION, REVEAL_STEPS },
+  _internals: { cleanPng, shuffle, drawFrom, buildPalette, DURATION, REVEAL_STEPS, SUBMIT_PHASES },
 };

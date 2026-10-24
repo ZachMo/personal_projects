@@ -145,3 +145,101 @@
 .end-cards .pcard { width: 100%; font-size: 0.95rem; }
 .end-actions { display: flex; gap: 1rem; flex-wrap: wrap; justify-content: center; }
 .end-actions a.btn { text-decoration: none; display: inline-flex; align-items: center; }
+
+/* Questioning */
+.questioned-row { display: flex; gap: 1.6rem; justify-content: center; }
+.q-card { width: 13rem; }
+.q-card .pcard img.avatar { aspect-ratio: 1; }
+.said { font: 600 1rem var(--ui); color: var(--ink-2); }
+.said.bluff { color: var(--blood-hi); }
+.weapon-pic { height: 4.2rem; width: 4.2rem; vertical-align: middle; margin-right: 0.8rem; background: var(--parchment); border-radius: 10px; padding: 0.2rem; }
+
+/* The game layout: the phase on top, the cast along the bottom. */
+.play { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.play-main { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.cast { display: flex; justify-content: center; align-items: flex-end; gap: 1.2rem; padding-top: 0.9rem; }
+.cast-card { position: relative; width: 9.2rem; display: flex; flex-direction: column; align-items: center; animation: idle 3.4s ease-in-out infinite; animation-delay: calc(var(--d) * -1); }
+.cast-card img { width: 100%; aspect-ratio: 5 / 6; object-fit: cover; object-position: top; border-radius: 12px; border: 2px solid var(--line-strong); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55); transition: border-color 0.3s, box-shadow 0.3s; }
+.cast-card b { font: 700 1.15rem var(--serif); color: var(--gold-hi); margin-top: 0.3rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.cast-card.done img { border-color: var(--gold); box-shadow: 0 0 24px rgba(212, 175, 55, 0.55); }
+.cast-card.det img { border-color: #7fb2e5; box-shadow: 0 0 24px rgba(127, 178, 229, 0.45); }
+.cast-card.gone { opacity: 0.4; filter: grayscale(1); }
+.cast-card .badge { position: absolute; top: -0.6rem; left: 50%; transform: translateX(-50%); white-space: nowrap; font: 800 0.72rem/1 var(--ui); letter-spacing: 0.04em; padding: 0.35rem 0.55rem; border-radius: 999px; background: var(--night); border: 1px solid var(--line-strong); color: var(--parchment); }
+.cast-card .badge.det { background: #1d3550; border-color: #7fb2e5; }
+.cast-card .badge.done { background: var(--gold); color: #1a1208; border-color: var(--gold-hi); animation: pop 0.4s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.cast-card .badge.asked { background: var(--blood); border-color: var(--blood-hi); }
+.cast-card .badge.thinking { padding: 0.1rem 0.7rem 0.35rem; }
+.cast-card .badge.thinking i { font-style: normal; font-size: 1.3rem; line-height: 0.6; color: var(--gold-hi); animation: dot 1.2s infinite both; }
+.cast-card .badge.thinking i:nth-child(2) { animation-delay: 0.3s; }
+.cast-card .badge.thinking i:nth-child(3) { animation-delay: 0.6s; }
+@keyframes idle { 50% { transform: translateY(-7px) rotate(0.6deg); } }
+@keyframes pop { from { transform: translateX(-50%) scale(0.4); } }
+/* Make room for the cast on the busier screens. */
+.with-cast .round { gap: 1.1rem; }
+.with-cast .entries.draw { --d: min(30vh, calc((100vw - 14rem) / 4)); }
+.with-cast .entries.draw.n5, .with-cast .entries.draw.n6, .with-cast .entries.draw.n7 { --d: min(26vh, calc((100vw - 18rem) / 7.5)); max-width: none; }
+.with-cast .entries.text .entry { min-height: 4.6rem; }
+.with-cast .entries.text .entry p { font-size: 1.5rem; }
+.with-cast .mystery { width: 8rem; height: 9.6rem; }
+
+/* Intro: the painted scene, read aloud. The words only show if there's no voice. */
+.scene-art { height: 100%; max-width: 100%; object-fit: contain; border-radius: 18px; border: 1px solid var(--line); box-shadow: 0 20px 80px rgba(0, 0, 0, 0.6); animation: fade-up 1.2s ease both, drift 40s ease-in-out both; }
+@keyframes drift { from { transform: scale(1.06); } to { transform: scale(1); } }
+.narration { display: none; }
+.narration.show { display: grid; }
+
+/* Verdict board: everything each suspect gave, by name. */
+.verdict h1 { font-size: 2.6rem; font-weight: 900; }
+.board { display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; width: 100%; }
+.ev-card { width: 12.6rem; display: flex; flex-direction: column; align-items: center; gap: 0.55rem; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 14px; padding: 0.7rem; }
+.board.n6 .ev-card { width: 11.4rem; }
+.board.n7 .ev-card { width: 10.4rem; }
+.board.n7 .ev-card .drawing { --d: 8.4rem; }
+.ev-who { width: 100%; position: relative; }
+.ev-who img { width: 100%; height: 10rem; object-fit: cover; object-position: top; border-radius: 10px; display: block; }
+.ev-who b { position: absolute; left: 0; right: 0; bottom: 0; padding: 0.9rem 0.4rem 0.3rem; font: 700 1.15rem var(--serif); color: var(--gold-hi); background: linear-gradient(transparent, rgba(0, 0, 0, 0.85)); border-radius: 0 0 10px 10px; }
+.ev-line { font: 1.05rem/1.2 var(--serif); color: var(--parchment); min-height: 2.5em; }
+.ev-card .drawing { --d: 9rem; }
+.ev-card .word { font-size: 1.35rem; padding: 0.25rem 0.8rem; }
+
+/* Killer reveal: photo, room, weapon, catchphrase. */
+.kc-facts { display: flex; gap: 1rem; flex-wrap: wrap; align-items: stretch; }
+.fact { display: flex; align-items: center; gap: 0.8rem; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--line-strong); border-radius: 12px; padding: 0.7rem 1.1rem; }
+.fact .eyebrow { display: block; }
+.fact b { display: block; font: 700 1.7rem/1.15 var(--serif); color: var(--parchment); }
+.killer-card .fact img { width: 4.8rem; height: 4.8rem; object-fit: contain; border-radius: 0; }
+.kc-body .catch { font-size: 2rem; margin-top: 0.4rem; }
+
+/* Until someone clicks, browsers keep the page silent. */
+.sound-pill { position: fixed; top: 5.4rem; left: 50%; transform: translateX(-50%); z-index: 50; font: 700 1rem var(--ui); color: #1a1208; background: var(--gold); border: 0; border-radius: 999px; padding: 0.6rem 1.2rem; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.5); animation: pill 2s ease-in-out infinite; cursor: pointer; }
+@keyframes pill { 50% { box-shadow: 0 0 30px rgba(212, 175, 55, 0.7); } }
+
+/* Quit to lobby: the second tap quits. */
+.topbar .quit.armed { border-color: var(--blood-hi); color: var(--blood-hi); }
+.hidden { display: none !important; }
+
+/* Discussion between rounds */
+.talk .next { right: 0; bottom: 0; }
+
+/* A questioned suspect's alibi, in the corner of their card. */
+.cast-pic { position: relative; width: 100%; }
+.cast-pic > img { display: block; }
+.alibi-tags { position: absolute; left: 0.3rem; right: 0.3rem; bottom: 0.3rem; display: flex; align-items: flex-end; justify-content: space-between; gap: 0.25rem; pointer-events: none; animation: fade-up 0.5s ease both; }
+.alibi-tags .tag-room { font: 700 0.82rem/1.15 var(--ui); color: #1a1208; background: var(--parchment); border-radius: 6px; padding: 0.25rem 0.4rem; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6); max-width: 70%; }
+.alibi-tags .tag-weapon { margin-left: auto; width: 3.2rem; height: 3.2rem; border-radius: 8px; background: var(--parchment); display: grid; place-items: center; box-shadow: 0 3px 10px rgba(0, 0, 0, 0.6); font: 700 0.6rem/1.1 var(--ui); color: #1a1208; text-align: center; }
+.alibi-tags .tag-weapon img { width: 86%; height: 86%; object-fit: contain; border: 0 !important; box-shadow: none !important; border-radius: 0 !important; }
+.ev-who .alibi-tags { bottom: 1.9rem; }
+
+/* Recap between rounds */
+.recap { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 2rem; align-items: center; position: relative; }
+.recap-done { display: flex; flex-direction: column; gap: 0.9rem; min-height: 0; }
+.recap-lines { display: grid; gap: 0.5rem; }
+.recap-lines p { font: 1.3rem/1.25 var(--serif); color: var(--parchment); display: flex; gap: 0.7rem; align-items: center; }
+.recap .label { flex: none; width: 2rem; height: 2rem; border-radius: 50%; background: var(--gold); color: #1a1208; display: grid; place-items: center; font: 900 1.1rem var(--serif); }
+.recap-draw { display: flex; flex-wrap: wrap; gap: 0.8rem; }
+.recap-draw > div { position: relative; }
+.recap-draw .label { position: absolute; top: -0.5rem; left: -0.5rem; }
+.recap-draw .drawing { --d: min(15vh, 8.5rem); }
+.recap-next { padding: 1.6rem 1.8rem; text-align: center; animation: fade-up 0.8s 0.6s ease both; }
+.recap-next h1 { font-size: 3rem; font-weight: 900; margin: 0.3rem 0 0.6rem; }
+.recap-next p { font-size: 1.3rem; color: var(--ink-2); font-style: italic; }

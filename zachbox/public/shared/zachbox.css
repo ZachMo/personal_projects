@@ -126,6 +126,7 @@ textarea { resize: none; }
 }
 .pcard img.avatar { display: block; width: 100%; aspect-ratio: 5 / 6; object-fit: cover; background: #000; }
 .pcard .pname { font-family: var(--serif); font-weight: 700; line-height: 1.15; padding: 0.45em 0.55em 0.1em; color: var(--gold-hi); }
+.pcard img.eyes { display: block; width: 100%; aspect-ratio: 3 / 1; object-fit: cover; background: #000; }
 .pcard .ptitle { padding: 0 0.6em 0.5em; color: var(--ink-2); font-size: 0.85em; line-height: 1.2; }
 .chip {
   display: inline-block;

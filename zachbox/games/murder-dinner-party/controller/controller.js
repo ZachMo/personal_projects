@@ -16,6 +16,9 @@
   let editing = false;
   let draft = '';
   let picked = null; // the Detective's tentative choice before confirming
+  let b = { words: [], slot: 0 }; // round 1: the words picked for each blank so far
+  let cpDraft = null; // the catchphrase being typed in the lobby
+  const askSel = new Set(); // suspects the Detective means to question
   let sending = false;
   let autoSent = false;
   const pad = new DrawPad();
@@ -52,6 +55,9 @@
 
   const cardIdOf = (id) => (state.players.find((p) => p.id === id) || {}).cardId;
   const cardOf = (id) => ZB.card(cardIdOf(id));
+  const faceOf = (c) => (c && (c.face || c.avatar)) || '';
+  const slotsOf = (t) => [...t.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
+  const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   const isDetective = () => state.me && state.me.role === 'detective';
 
   async function send(event, payload) {
@@ -85,16 +91,32 @@
   function render() {
     if (ended || !state) return;
     renderBar();
-    const k = [state.phase, state.paused, state.canReassign, state.revealStep, state.mine != null, editing,
-      state.myPick, state.entries ? state.entries.length : 0, state.lobby ? JSON.stringify(state.lobby) : '', state.me && state.me.cardId, state.rematchVotes].join('|');
+    const k = [state.phase === 'INTRO' ? 'ROLE_REVEAL' : state.phase, state.paused, state.canReassign, state.revealStep, state.mine != null, editing,
+      state.myPick, state.entries ? state.entries.length : 0, state.lobby ? JSON.stringify(state.lobby) : '', state.me && state.me.cardId, state.rematchVotes,
+      JSON.stringify(state.alibi || null), JSON.stringify(state.asked || null)].join('|');
+    const typing = state.phase === 'LOBBY' && document.activeElement && document.activeElement.id === 'cp';
+    if (typing && k !== key) {
+      const n = screen.querySelector('.lobby-count');
+      const l = state.lobby;
+      const need = Math.max(0, l.minPlayers - l.players.length);
+      if (n) n.textContent = `${l.players.length} of ${l.maxPlayers} guests seated.${need ? ` Need ${need} more.` : ''}`;
+      const st = screen.querySelector('[data-act="start"]');
+      if (st) st.disabled = !l.canStart;
+      return;
+    }
     if (k === key) {
       const pl = screen.querySelector('.progress-line');
       if (pl && state.progress) pl.textContent = `${state.progress.done} of ${state.progress.total} suspects done`;
       return;
     }
     key = k;
+    // The drawing screen fits the phone exactly: no scrolling while you draw.
+    const bar = document.querySelector('.bar');
+    if (bar) document.documentElement.style.setProperty('--bar-h', bar.offsetHeight + 'px');
+    screen.classList.toggle('fit', state.phase === 'R2_DRAW' && !isDetective() && (state.mine == null || editing));
     screen.innerHTML = (state.paused ? pausedHtml() : '') + screenHtml();
     wire();
+    renderBuilder();
   }
 
   function renderBar() {
@@ -102,7 +124,7 @@
     const role = state.me && state.me.role
       ? `<span class="chip ${state.me.role === 'detective' ? '' : 'dim'}">${state.me.role === 'detective' ? 'Detective' : 'Suspect'}</span>`
       : '';
-    ZB.$('#me').innerHTML = c ? `<img src="${esc(c.avatar)}" alt=""><span class="nm">${esc(c.name)}</span>${role}` : '';
+    ZB.$('#me').innerHTML = c ? `<img src="${esc(faceOf(c))}" alt=""><span class="nm">${esc(c.name)}</span>${role}` : '';
   }
 
   function pausedHtml() {
@@ -114,13 +136,17 @@
   function screenHtml() {
     switch (state.phase) {
       case 'LOBBY': return lobbyHtml();
-      case 'ROLE_REVEAL': return roleHtml();
-      case 'INTRO':
-        return `<div class="story">${state.intro.map((l) => `<p>${esc(l)}</p>`).join('')}<p class="muted">Watch the big screen.</p></div>`;
-      case 'R1_ANSWER': return isDetective() ? detectiveWaiting('Next you pick the answer that fits the scene least.') : r1Html();
-      case 'R1_PICK': return isDetective() ? pickHtml('text') : watch('The Detective is choosing…');
-      case 'R2_DRAW': return isDetective() ? detectiveWaiting('Next you pick the drawing that is not the weapon.') : r2Html();
-      case 'R2_PICK': return isDetective() ? pickHtml('draw') : watch('The Detective is choosing…');
+      // The role card stays up while the big screen plays the intro, so there's time to read it.
+      case 'ROLE_REVEAL':
+      case 'INTRO': return roleHtml();
+      case 'R1_ANSWER': return isDetective() ? detectiveWaiting('Next you pick the sentence that fits the room least. Then you question suspects.') : r1Html();
+      case 'R1_PICK': return isDetective() ? pickHtml('text') : alibiHtml(1);
+      case 'R1_ASK': return isDetective() ? askHtml(1) : alibiHtml(1);
+      case 'R1_RECAP': return recapHtml(1);
+      case 'R2_DRAW': return isDetective() ? detectiveWaiting('Next you pick the drawing that is not the weapon. Then you question suspects again.') : r2Html();
+      case 'R2_PICK': return isDetective() ? pickHtml('draw') : alibiHtml(2);
+      case 'R2_ASK': return isDetective() ? askHtml(2) : alibiHtml(2);
+      case 'R2_RECAP': return recapHtml(2);
       case 'R3_WORD': return isDetective() ? detectiveWaiting('Then you see every clue, with names, and accuse someone.') : r3Html();
       case 'VERDICT': return isDetective() ? verdictHtml() : watch('The Detective is deliberating…');
       case 'REVEAL': return revealHtml();
@@ -135,13 +161,26 @@
     const c = ZB.card(state.me.cardId);
     return `<div class="lobby">
       <h1 class="center">You're in!</h1>
-      ${c ? fullCard(c) : ''}
+      ${c ? `<div class="eyes-me">${ZB.cardHtml(c.id, { eyes: true })}</div>` : ''}
+      ${c ? catchphraseHtml(c) : ''}
       <a class="btn ghost block" href="/join?code=${code}&pick=1">Change card</a>
-      <p class="center muted">${l.players.length} of ${l.maxPlayers} guests seated.${need ? ` Need ${need} more.` : ''}</p>
+      <p class="center muted lobby-count">${l.players.length} of ${l.maxPlayers} guests seated.${need ? ` Need ${need} more.` : ''}</p>
       ${state.me.isVip
         ? `<button class="btn block" data-act="start" ${l.canStart ? '' : 'disabled'}>Start the dinner party</button><p class="center small muted">You're the VIP: you can start the game.</p>`
         : '<p class="center">Waiting for the host or the VIP to start…</p>'}
     </div>`;
+  }
+
+  // Every guest writes a catchphrase. If they turn out to be the killer, it's read out at the reveal.
+  function catchphraseHtml(c) {
+    const saved = state.me.catchphrase || '';
+    const val = cpDraft != null ? cpDraft : saved;
+    return `<form class="catch-form" id="cpForm">
+      <label for="cp" class="eyebrow">Your catchphrase</label>
+      <p class="small muted">If you turn out to be the killer, everyone hears it. Leave it blank for the house line.</p>
+      <input id="cp" maxlength="80" autocomplete="off" placeholder="${esc(c.catchphrase)}" value="${esc(val)}">
+      <button class="btn sm" type="submit">${saved && val === saved ? '✔ Saved' : 'Save'}</button>
+    </form>`;
   }
 
   function fullCard(c) {
@@ -156,22 +195,32 @@
     </div>`;
   }
 
+  // The first time a player sees their whole character.
+  function myPortrait() {
+    const c = ZB.card(state.me.cardId);
+    return c ? `<div class="me-portrait"><img src="${esc(c.avatar)}" alt=""><b>${esc(c.name)}</b></div>` : '';
+  }
+
   function roleHtml() {
     if (isDetective()) {
       return `<div class="role detective">
         <div class="role-icon">🔍</div>
         <div class="eyebrow">Your role</div>
         <h1>You are the DETECTIVE</h1>
+        ${myPortrait()}
         <p>Every suspect saw the murder, except the killer, who saw nothing and must bluff.</p>
         <p>You'll see their answers without names. Find the one that doesn't fit.</p>
+        <p>After rounds 1 and 2 you may question a few suspects. Each names their alibi: a room, then a weapon. Only the killer's matches the murder.</p>
+        <p class="muted">Watch the big screen.</p>
       </div>`;
     }
     return `<div class="role suspect">
       <div class="role-icon">🎭</div>
       <div class="eyebrow">Your role</div>
       <h1>You are a SUSPECT</h1>
+      ${myPortrait()}
       <p>You were at the table when it happened. Answer so the Detective can find the liar, and keep it funny.</p>
-      <p class="muted">Keep your screen to yourself.</p>
+      <p class="muted">Keep your screen to yourself. Watch the big screen.</p>
     </div>`;
   }
 
@@ -182,7 +231,7 @@
       <div class="eyebrow center">Study the suspects</div>
       <div class="suspect-list">${ids.map((id) => {
         const c = cardOf(id);
-        return c ? `<div class="mini"><img src="${esc(c.avatar)}" alt=""><div><b>${esc(c.name)}</b><span>${esc(c.traits[0])}</span></div></div>` : '';
+        return c ? `<div class="mini"><img src="${esc(faceOf(c))}" alt=""><div><b>${esc(c.name)}</b><span>${esc(c.traits[0])}</span></div></div>` : '';
       }).join('')}</div>
     </div>`;
   }
@@ -198,15 +247,48 @@
   }
 
   function r1Html() {
-    if (state.mine != null && !editing) return header(1, 'The Scene') + submittedHtml(`<p class="your">“${esc(state.mine)}”</p>`);
+    if (state.mine && !editing) return header(1, 'The Scene') + submittedHtml(`<p class="your">“${esc(state.mine.text)}”</p>`);
     const loc = state.location;
     return `${header(1, 'The Scene')}
-      ${loc ? `<p class="saw">You saw it happen in<br><span class="gold big">${esc(loc)}</span></p>` : killerNote("You never saw where it happened. Bluff something that fits anywhere.")}
-      <p class="prompt">${esc(state.prompt).replace(esc(loc || 'the crime scene'), `<b>${esc(loc || 'the crime scene')}</b>`)}</p>
-      <form class="answer" data-form="text">
-        <textarea id="txt" rows="3" maxlength="${state.maxLen}" placeholder="Something normal…" autocomplete="off">${esc(draft || state.mine || '')}</textarea>
-        <div class="row"><span class="count" id="count"></span><button class="btn" type="submit">Submit</button></div>
-      </form>`;
+      ${loc ? `<p class="saw">You saw it happen in <b class="gold">${esc(loc)}</b></p>`
+        : killerNote("You never saw where it happened. The words below fit a few rooms. Blend in.")}
+      <div id="builder"></div>`;
+  }
+
+  // The round 1 sentence builder: the game gives each suspect a sentence; they fill each blank from its word list.
+  function renderBuilder() {
+    const box = screen.querySelector('#builder');
+    if (!box || !state.template) return;
+    const tpl = state.template;
+    const slots = slotsOf(tpl);
+    let k = 0;
+    const sentence = esc(tpl).replace(/\{(\w+)\}/g, () => {
+      const i = k++;
+      const w = b.words[i];
+      const shown = w && i === 0 && tpl.startsWith('{') ? w.charAt(0).toUpperCase() + w.slice(1) : w;
+      return `<button type="button" class="blank-btn ${i === b.slot ? 'on' : ''} ${w ? 'filled' : ''}" data-slot="${i}">${w ? esc(shown) : '_____'}</button>`;
+    });
+    const slot = slots[b.slot];
+    const done = slots.every((_, i) => b.words[i]);
+    box.innerHTML = `<p class="sentence">${sentence}</p>
+      <div class="slot-name eyebrow">${esc(state.slotNames[slot] || slot)}</div>
+      <div class="wchips">${state.palette[slot].map((w) => `<button type="button" class="wchip ${b.words[b.slot] === w ? 'on' : ''}" data-word="${esc(w)}">${esc(w)}</button>`).join('')}</div>
+      <div class="builder-submit"><button type="button" class="btn block" data-b="submit" ${done ? '' : 'disabled'}>${done ? 'Submit' : 'Fill every blank'}</button></div>`;
+    box.querySelectorAll('[data-slot]').forEach((el) => el.addEventListener('click', () => {
+      b.slot = Number(el.dataset.slot);
+      renderBuilder();
+    }));
+    box.querySelectorAll('[data-word]').forEach((el) => el.addEventListener('click', () => {
+      b.words[b.slot] = el.dataset.word;
+      const next = [...slots.keys()].find((i) => !b.words[i]);
+      if (next != null) b.slot = next;
+      renderBuilder();
+    }));
+    const submit = box.querySelector('[data-b="submit"]');
+    if (submit) submit.addEventListener('click', async () => {
+      const r = await send('answer:submit', { words: b.words });
+      if (r.ok) { editing = false; key = ''; render(); }
+    });
   }
 
   function r2Html() {
@@ -214,10 +296,82 @@
       return header(2, 'The Weapon') + submittedHtml(state.mine ? `<img class="your-drawing" src="${state.mine}" alt="">` : '<p class="muted">(blank)</p>');
     }
     return `${header(2, 'The Weapon')}
-      ${state.me.isKiller ? killerNote('You never saw the weapon. Draw what you think everyone else is drawing.') : ''}
-      <p class="prompt">Draw the murder weapon:<br><span class="gold big">${esc(state.weapon)}</span></p>
+      ${state.glimpse
+        ? `<div class="glimpse-row"><img class="glimpse" src="${state.glimpse}" alt="A blurry glimpse of the weapon">
+            <p>You only caught a glimpse of it in the dark.<br><b>Draw the murder weapon.</b></p></div>`
+        : killerNote('You never saw the weapon. <b>Draw what you think the others are drawing.</b>')}
       <div id="pad"></div>
       <button class="btn block" data-act="draw-submit">Submit drawing</button>`;
+  }
+
+  // While the Detective picks and questions. Innocent suspects see their alibi.
+  // The killer's alibi is the truth, so they only learn it if they're questioned.
+  function alibiHtml(round) {
+    const a = state.alibi || {};
+    const what = round === 1 ? 'room' : 'weapon';
+    const status = state.phase.endsWith('PICK') ? 'The Detective is choosing…' : 'The Detective is questioning suspects…';
+    let body = '';
+    if (a.asked === true) {
+      body = `<div class="questioned"><div class="eyebrow">The Detective questioned you</div>
+        <p>You said: <b class="gold">${esc(a.said)}</b></p></div>`;
+    } else if (a.asked === false) {
+      body = '<p class="center muted">The Detective did not question you this time.</p>';
+    } else if (a.mine) {
+      body = `<p class="center">Your alibi. If the Detective questions you, you'll say you ${round === 1 ? 'were in' : 'had'}<br><b class="gold big">${esc(a.mine)}</b></p>`;
+    } else {
+      body = killerNote(`If the Detective questions you, you'll have to name the real ${what}. Pray they pick someone else.`);
+    }
+    return `${header(round, round === 1 ? 'The Scene' : 'The Weapon')}
+      <div class="wait"><div class="candle"></div><h2>${status}</h2><p class="muted">Watch the big screen.</p></div>
+      ${body}`;
+  }
+
+  // Between rounds: what's next. The Detective also sees their notes so far.
+  function recapHtml(round) {
+    const next = round === 1
+      ? { no: 2, title: 'The Weapon', you: "You'll catch a glimpse of the weapon in the dark, and draw it." }
+      : { no: 3, title: 'The Silhouette', you: "You'll see the figure that fled, and describe it in one word." };
+    const notes = state.notes || [];
+    const det = isDetective();
+    return `${header(round, 'Recap')}
+      <div class="recap-card">
+        <div class="eyebrow">Up next · Round ${next.no} of 3</div>
+        <h2>${next.title}</h2>
+        <p>${det ? (round === 1 ? 'Suspects draw the weapon. Then you pick the drawing that doesn\'t match, and question suspects again.' : 'Suspects describe the fleeing figure. Then you see every clue, with names, and accuse someone.') : next.you}</p>
+      </div>
+      ${det && notes.length ? `<div class="eyebrow center">Your notes</div><div class="suspect-list">${notes.map((n) => {
+        const c = cardOf(n.playerId);
+        return c ? `<div class="mini"><img src="${esc(faceOf(c))}" alt=""><div><b>${esc(c.name)}</b><span>${n.round === 1 ? 'was in' : 'had'} <b class="gold">${esc(n.answer)}</b></span></div></div>` : '';
+      }).join('')}</div>` : ''}
+      ${det || state.me.isVip ? `<button class="btn ghost block" data-act="talk-done">Start round ${next.no} now</button>` : '<p class="center muted">Watch the big screen.</p>'}`;
+  }
+
+  // The Detective questions up to a third of the suspects, then reads what they said.
+  function askHtml(round) {
+    const topic = round === 1 ? 'which room they were in' : 'which weapon they had';
+    if (state.asked) {
+      const said = round === 1 ? 'says they were in' : 'says they had';
+      return `${header(round, 'Interrogation')}
+        <h2 class="q">What they told you</h2>
+        ${state.testimony.length ? `<div class="suspect-list">${state.testimony.map((t) => {
+          const c = cardOf(t.playerId);
+          return c ? `<div class="mini"><img src="${esc(faceOf(c))}" alt=""><div><b>${esc(c.name)}</b><span>${said} <b class="gold">${esc(t.answer)}</b></span></div></div>` : '';
+        }).join('')}</div>` : '<p class="center muted">You questioned nobody.</p>'}
+        <p class="center small muted">Innocent suspects were somewhere else. Only the killer's alibi matches the murder. You'll see these notes again at the verdict.</p>
+        <button class="btn block" data-act="ask-done">On to the next round</button>`;
+    }
+    return `${header(round, 'Interrogation')}
+      <h2 class="q">Question up to ${plural(state.maxAsk, 'suspect')}</h2>
+      <p class="center muted">Each one tells you ${topic}. Only the killer's answer matches the murder.</p>
+      <div class="suspect-list">${(state.suspectIds || []).map((id) => {
+        const c = cardOf(id);
+        return c ? `<button type="button" class="mini pick-mini ${askSel.has(id) ? 'on' : ''}" data-ask="${esc(id)}"><img src="${esc(faceOf(c))}" alt=""><div><b>${esc(c.name)}</b><span>${esc(c.title)}</span></div></button>` : '';
+      }).join('')}</div>
+      <div class="sticky"><button class="btn block" data-act="ask" ${askSel.size ? '' : 'disabled'}>${askLabel()}</button></div>`;
+  }
+
+  function askLabel() {
+    return askSel.size ? `Question ${plural(askSel.size, 'suspect')}` : 'Tap who to question';
   }
 
   function r3Html() {
@@ -237,7 +391,7 @@
     if (state.myPick) {
       return `<div class="wait"><div class="check">✓</div><h2>Locked in: ${esc(state.myPick)}</h2><p class="muted">No feedback until the end. Keep a straight face.</p></div>`;
     }
-    const q = kind === 'text' ? 'Which answer fits the scene least?' : 'Which drawing is not the weapon?';
+    const q = kind === 'text' ? 'Which sentence fits the room least?' : 'Which drawing is not the weapon?';
     return `${header(round, kind === 'text' ? 'The Scene' : 'The Weapon')}
       <h2 class="q">${q}</h2>
       <div class="choices ${kind}">
@@ -252,7 +406,7 @@
   function verdictHtml() {
     if (state.myPick) {
       const c = cardOf(state.myPick);
-      return `<div class="wait"><h2>You accused</h2>${c ? fullCard(c) : ''}<p class="muted">Watch the big screen…</p></div>`;
+      return `<div class="wait"><h2>You accused</h2>${c ? `<div class="me-portrait"><img src="${esc(c.avatar)}" alt=""><b>${esc(c.name)}</b></div>` : ''}<p class="muted">Watch the big screen…</p></div>`;
     }
     return `<div class="phase-head"><div class="eyebrow">The verdict</div></div>
       <h2 class="q">Who did it? Tap a suspect to accuse.</h2>
@@ -260,12 +414,14 @@
         const c = cardOf(d.playerId);
         if (!c) return '';
         return `<button type="button" class="file ${picked === d.playerId ? 'on' : ''}" data-accuse="${esc(d.playerId)}">
-          <div class="file-top"><img src="${esc(c.avatar)}" alt=""><div><b>${esc(c.name)}</b><span>${esc(c.title)}</span>
-            <ul>${c.traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul></div></div>
-          <div class="clues">
-            <div><span class="eyebrow">Scene</span><p>“${esc(d.r1)}”</p></div>
+          <div class="file-row">
+            <img class="file-face" src="${esc(faceOf(c))}" alt="">
+            <div class="file-main">
+              <b>${esc(c.name)} <span class="w">“${esc(d.r3)}”</span></b>
+              <p>${esc(d.r1)}</p>
+              ${d.said1 || d.said2 ? `<div class="notes">${d.said1 ? `<span>📍 ${esc(d.said1)}</span>` : ''}${d.said2 ? `<span>🗡 ${esc(d.said2)}</span>` : ''}</div>` : ''}
+            </div>
             <div class="clue-draw">${d.r2 ? `<img src="${d.r2}" alt="">` : '<span class="blank">(blank)</span>'}</div>
-            <div><span class="eyebrow">Figure</span><p class="w">${esc(d.r3)}</p></div>
           </div>
         </button>`;
       }).join('')}</div>
@@ -335,7 +491,7 @@
         e.preventDefault();
         const val = input.value.trim();
         if (!val) return ZB.toast(form.dataset.form === 'word' ? 'Write one word.' : 'Write an answer.');
-        const r = await send('answer:submit', form.dataset.form === 'word' ? { word: val } : { text: val });
+        const r = await send('answer:submit', { word: val });
         if (r.ok) { editing = false; key = ''; }
       });
     }
@@ -354,6 +510,30 @@
       c.textContent = `This one doesn't fit: ${picked}`;
     }));
 
+    const cpForm = screen.querySelector('#cpForm');
+    if (cpForm) {
+      const input = cpForm.querySelector('#cp');
+      const btn = cpForm.querySelector('button');
+      const save = async () => {
+        const r = await send('player:catchphrase', { text: input.value });
+        if (r.ok) { cpDraft = null; btn.textContent = '✔ Saved'; }
+      };
+      input.addEventListener('input', () => { cpDraft = input.value; btn.textContent = 'Save'; });
+      input.addEventListener('blur', () => { if (cpDraft != null && cpDraft !== (state.me.catchphrase || '')) save(); });
+      cpForm.addEventListener('submit', (e) => { e.preventDefault(); input.blur(); save(); });
+    }
+
+    screen.querySelectorAll('[data-ask]').forEach((el) => el.addEventListener('click', () => {
+      const id = el.dataset.ask;
+      if (askSel.has(id)) askSel.delete(id);
+      else if (askSel.size >= state.maxAsk) return ZB.toast(`You can question ${plural(state.maxAsk, 'suspect')}.`);
+      else askSel.add(id);
+      el.classList.toggle('on', askSel.has(id));
+      const btn = screen.querySelector('[data-act="ask"]');
+      btn.disabled = !askSel.size;
+      btn.textContent = askLabel();
+    }));
+
     screen.querySelectorAll('[data-accuse]').forEach((b) => b.addEventListener('click', () => {
       picked = b.dataset.accuse;
       screen.querySelectorAll('[data-accuse]').forEach((x) => x.classList.toggle('on', x === b));
@@ -369,6 +549,7 @@
       case 'edit':
         editing = true;
         draft = typeof state.mine === 'string' && !state.mine.startsWith('data:') ? state.mine : '';
+        if (state.phase === 'R1_ANSWER' && state.mine) b = { words: state.mine.words.slice(), slot: 0 };
         key = '';
         render();
         break;
@@ -383,8 +564,6 @@
         break;
       case 'accuse': {
         if (!picked) return;
-        const c = cardOf(picked);
-        if (!confirm(`Accuse ${c.name}? This is final.`)) return;
         await send('pick:submit', { suspectId: picked });
         break;
       }
@@ -394,6 +573,11 @@
       case 'rematch': await send('game:rematch'); break;
       case 'lobby': await send('game:lobby'); break;
       case 'reassign': await send('mdp:reassign'); break;
+      case 'ask':
+        if (askSel.size) await send('ask:submit', { suspectIds: [...askSel] });
+        break;
+      case 'ask-done': await send('ask:done'); break;
+      case 'talk-done': await send('mdp:skip'); break;
       default:
     }
   }
@@ -407,6 +591,8 @@
       draft = '';
       picked = null;
       autoSent = false;
+      b = { words: [], slot: 0 };
+      askSel.clear();
       if (s.phase === 'R2_DRAW') pad.reset();
     }
     state = s;
@@ -429,10 +615,13 @@
       autoSent = true;
       if (state.phase === 'R2_DRAW') {
         if (pad.hasInk() && (state.mine == null || pad.dirty)) ZB.emit('answer:submit', { png: pad.toPNG() });
+      } else if (state.phase === 'R1_ANSWER') {
+        const full = state.template && slotsOf(state.template).every((_, i) => b.words[i]);
+        if (full && (state.mine == null || editing)) ZB.emit('answer:submit', { words: b.words });
       } else {
         const val = draft.trim();
         if (val && (state.mine == null || (editing && val !== state.mine))) {
-          ZB.emit('answer:submit', state.phase === 'R3_WORD' ? { word: val.replace(/\s/g, '') } : { text: val });
+          ZB.emit('answer:submit', { word: val.replace(/\s/g, '') });
         }
       }
     }

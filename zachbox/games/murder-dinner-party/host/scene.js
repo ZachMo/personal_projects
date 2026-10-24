@@ -35,7 +35,7 @@
     return `<g class="seat" style="animation-delay:${0.25 + i * 0.12}s">
       <rect x="${x - 58}" y="${y - 96}" width="116" height="150" rx="40" fill="#4a1a22" stroke="#2a0d12" stroke-width="4"/>
       <circle cx="${x}" cy="${y}" r="${r + 6}" fill="#d4af37"/>
-      <image href="${ZB.esc(c.avatar)}" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" clip-path="url(#round)" preserveAspectRatio="xMidYMin slice"/>
+      <image href="${ZB.esc(c.face || c.avatar)}" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" clip-path="url(#round)" preserveAspectRatio="xMidYMin slice"/>
       <text x="${x}" y="${ly}" text-anchor="middle" class="seat-name">${ZB.esc(c.name)}</text>
     </g>`;
   }

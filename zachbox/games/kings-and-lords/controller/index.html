@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Kings &amp; Lords</title>
+<link rel="icon" href="/shared/icon-64.png" type="image/png">
+<link rel="apple-touch-icon" href="/shared/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800;900&family=EB+Garamond:wght@400;500;600&family=Montserrat:wght@800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/shared/zachbox.css">
+<link rel="stylesheet" href="/games/kings-and-lords/cards/cards.css">
+<link rel="stylesheet" href="/games/kings-and-lords/controller/controller.css">
+</head>
+<body>
+<header class="bar">
+  <div class="me" id="me"></div>
+  <div class="clock" id="clock"></div>
+</header>
+<main class="screen" id="screen">
+  <div class="wait"><div class="spin">👑</div><p>Finding your seat at court…</p></div>
+</main>
+<script src="/socket.io/socket.io.js"></script>
+<script src="/shared/net.js"></script>
+<script src="/games/kings-and-lords/cards/deck.js"></script>
+<script src="/games/kings-and-lords/cards/ui.js"></script>
+<script src="/games/kings-and-lords/controller/controller.js"></script>
+</body>
+</html>

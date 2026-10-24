@@ -18,12 +18,21 @@
   let phaseTotal = 0;
   let lastTick = null;
   let lastDeadline = null;
+  let castKey = '';
+  let introText = false; // show the intro as text when the narrator can't speak
+
+  // The painted intro scene, if one has been made (see tools/build-scene.js).
+  let sceneArt = false;
+  const SCENE_SRC = '/games/murder-dinner-party/host/scene.webp';
+  const probe = new Image();
+  probe.onload = () => { sceneArt = true; };
+  probe.src = SCENE_SRC;
 
   const HOW_TO = [
     'One of you is the <b>Detective</b>. Everyone else is a <b>suspect</b>.',
     'Every suspect saw the murder, except the <b>killer</b>, who must bluff.',
     'Three rounds: the scene, the weapon, the silhouette.',
-    'The Detective sees answers, never names, and must find the liar.',
+    'Between rounds the Detective questions suspects about their <b>alibi</b>. Only the killer\'s matches the murder.',
   ];
 
   // ---------- connecting ----------
@@ -61,7 +70,35 @@
     ZB.$('#mute').textContent = SFX.toggle() ? '🔇' : '🔊';
   });
   ZB.$('#mute').textContent = SFX.muted ? '🔇' : '🔊';
-  document.addEventListener('pointerdown', () => SFX.unlock(), { once: false });
+  // Quit to lobby, any time. The first tap asks, the second quits.
+  const quitBtn = ZB.$('#quit');
+  let quitArmed = null;
+  quitBtn.addEventListener('click', async () => {
+    if (!quitArmed) {
+      quitBtn.textContent = 'Tap again to quit';
+      quitBtn.classList.add('armed');
+      quitArmed = setTimeout(() => { quitArmed = null; quitBtn.textContent = 'Quit to lobby'; quitBtn.classList.remove('armed'); }, 3000);
+      return;
+    }
+    clearTimeout(quitArmed);
+    quitArmed = null;
+    quitBtn.textContent = 'Quit to lobby';
+    quitBtn.classList.remove('armed');
+    SFX.hush();
+    const r = await ZB.emit('game:lobby');
+    if (!r.ok) ZB.toast(r.error || 'Could not quit.');
+  });
+
+  // Sound needs one click on this page. Until then, say so.
+  const soundPill = document.createElement('button');
+  soundPill.className = 'sound-pill';
+  soundPill.textContent = '🔊 Click anywhere for sound, music and the narrator';
+  document.body.appendChild(soundPill);
+  document.addEventListener('pointerdown', () => {
+    SFX.unlock();
+    SFX.music.start();
+    soundPill.remove();
+  });
 
   // ---------- helpers ----------
 
@@ -75,7 +112,7 @@
   function avatarChip(id) {
     const c = playerCard(id);
     if (!c) return '';
-    return `<span class="who"><img src="${esc(c.avatar)}" alt="">${esc(c.name)}</span>`;
+    return `<span class="who"><img src="${esc(c.face || c.avatar)}" alt="">${esc(c.name)}</span>`;
   }
 
   function roundHead(no, title, sub) {
@@ -94,9 +131,57 @@
       <div class="ptext">${pr.done} of ${pr.total} suspects done</div></div>`;
   }
 
-  // "the crime scene" appears redacted on the shared screen.
-  function redact(prompt) {
-    return esc(prompt).replace('the crime scene', '<span class="redacted">the crime scene</span>');
+  // The questioning screen. The host shows who was questioned, never what they said.
+  function askScreen(round) {
+    const topic = round === 1 ? 'which room they were in' : 'which weapon they had';
+    const asked = state.asked;
+    return `<div class="round">
+      ${roundHead(round, 'Interrogation', `The Detective may question up to ${state.maxAsk} suspect${state.maxAsk === 1 ? '' : 's'} about ${topic}.`)}
+      ${asked
+        ? (asked.length
+          ? `<div class="questioned-row">${asked.map((id, i) => `<div class="q-card fade-up" style="animation-delay:${i * 0.2}s">${ZB.cardHtml(cardIdOf(id), { face: true })}</div>`).join('')}</div>
+             <p class="hint">Their answers are on their cards below. Innocent guests were somewhere else. The killer was not.</p>`
+          : '<p class="hint">The Detective questioned nobody.</p>')
+        : `<div class="prompt panel">Every suspect has an alibi: a room and a weapon.<br>Only the killer's matches the murder.</div>
+           <p class="hint">The Detective is choosing who to question…</p>`}
+    </div>`;
+  }
+
+  // Between rounds: what we've covered, and what's next. No prompts to discuss.
+  const NEXT = {
+    1: { no: 2, title: 'The Weapon', text: 'Witnesses catch a glimpse of the weapon in the dark, and draw it. The killer saw nothing.' },
+    2: { no: 3, title: 'The Silhouette', text: 'A figure fled the scene. Every suspect describes its outline in one word.' },
+  };
+  const namesOf = (ids) => {
+    const n = (ids || []).map(nameOf);
+    return n.length < 2 ? n.join('') : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+  };
+  function recapLine(round) {
+    const asked = state.asked || [];
+    const what = round === 1 ? 'Every suspect described the room' : 'Every suspect drew the weapon';
+    const q = asked.length ? `, and the Detective questioned ${namesOf(asked)}` : ', and the Detective questioned nobody';
+    return `That's round ${round === 1 ? 'one' : 'two'}. ${what}${q}. Up next, round ${round === 1 ? 'two' : 'three'}: ${NEXT[round].title.toLowerCase()}.`;
+  }
+
+  function recapHtml(round) {
+    const next = NEXT[round];
+    const asked = state.asked || [];
+    const entries = round === 1
+      ? `<div class="recap-lines">${state.entries.map((e) => `<p><span class="label">${e.label}</span>${esc(e.text)}</p>`).join('')}</div>`
+      : `<div class="recap-draw">${state.entries.map((e) => `<div><span class="label">${e.label}</span>${drawingImg(e.png)}</div>`).join('')}</div>`;
+    return `<div class="recap">
+      <div class="recap-done">
+        <div class="eyebrow">Round ${round} recap · ${round === 1 ? 'The Scene' : 'The Weapon'}</div>
+        ${entries}
+        <p class="hint">${asked.length ? `Questioned: <b>${esc(namesOf(asked))}</b>. Their answers are on their cards.` : 'The Detective questioned nobody.'}</p>
+      </div>
+      <div class="recap-next panel">
+        <div class="eyebrow">Up next · Round ${next.no} of 3</div>
+        <h1>${next.title}</h1>
+        <p>${next.text}</p>
+      </div>
+      <button class="btn ghost sm next" data-act="skip">Start round ${next.no} now ›</button>
+    </div>`;
   }
 
   function drawingImg(png) {
@@ -107,9 +192,10 @@
 
   function render() {
     if (!state || !room) return;
-    const key = [state.phase, state.revealStep, state.paused, state.canReassign, state.entries ? state.entries.length : 0].join('|');
+    const key = [state.phase, state.revealStep, state.paused, state.canReassign, state.entries ? state.entries.length : 0, JSON.stringify(state.asked || null)].join('|');
 
     if (state.phase !== lastPhase) onPhaseChange(state.phase, lastPhase);
+    quitBtn.classList.toggle('hidden', ['LOBBY', 'END'].includes(state.phase));
     if (state.deadline !== lastDeadline) {
       lastDeadline = state.deadline;
       phaseTotal = state.deadline ? state.deadline - ZB.now() : 0;
@@ -136,7 +222,12 @@
 
     if (key !== sceneKey) {
       sceneKey = key;
-      stage.innerHTML = phaseHtml() + pauseHtml();
+      castKey = castStateKey();
+      const cast = showCast();
+      stage.innerHTML = `<div class="play ${cast ? 'with-cast' : ''}">
+          <div class="play-main">${phaseHtml()}</div>
+          ${cast ? `<div class="cast" id="cast">${castHtml()}</div>` : ''}
+        </div>${pauseHtml()}`;
       wire();
     } else {
       // Small live updates without redrawing the scene.
@@ -144,6 +235,8 @@
       if (p) p.outerHTML = progressHtml();
       const v = stage.querySelector('#votes');
       if (v) v.textContent = votesText();
+      const c = stage.querySelector('#cast');
+      if (c && castStateKey() !== castKey) { castKey = castStateKey(); c.innerHTML = castHtml(); }
     }
 
     if (state.progress) {
@@ -152,12 +245,77 @@
     }
   }
 
+  // ---------- the cast: every guest, on screen the whole game ----------
+
+  const CAST_PHASES = ['ROLE_REVEAL', 'INTRO', 'R1_ANSWER', 'R1_PICK', 'R1_ASK', 'R1_RECAP', 'R2_DRAW', 'R2_PICK', 'R2_ASK', 'R2_RECAP', 'R3_WORD'];
+  const showCast = () => CAST_PHASES.includes(state.phase);
+  const castStateKey = () => JSON.stringify([state.phase, state.doneIds || null, state.asked || null, Object.keys(state.testimony || {}).map((id) => id + Object.keys(state.testimony[id]).join()), state.players.map((p) => p.connected)]);
+
+  // A questioned suspect's answers, in the corner of their card: the room, and a picture of the weapon.
+  function alibiTags(t) {
+    if (!t) return '';
+    return `<div class="alibi-tags">
+      ${t.room ? `<span class="tag-room">📍 ${esc(t.room)}</span>` : ''}
+      ${t.weapon ? `<span class="tag-weapon" title="${esc(t.weapon)}">${t.weaponImage ? `<img src="${t.weaponImage}" alt="${esc(t.weapon)}">` : esc(t.weapon)}</span>` : ''}
+    </div>`;
+  }
+
+  function castHtml() {
+    const answering = !!state.doneIds;
+    return state.players.map((p, i) => {
+      const c = ZB.card(p.cardId);
+      if (!c) return '';
+      const det = p.id === state.detectiveId && state.phase !== 'ROLE_REVEAL';
+      const done = answering && state.doneIds.includes(p.id);
+      const asked = (state.asked || []).includes(p.id);
+      let badge = '';
+      if (det) badge = '<span class="badge det">🔍 Detective</span>';
+      else if (asked) badge = '<span class="badge asked">Questioned</span>';
+      else if (answering) badge = done ? '<span class="badge done">✔ Done</span>' : '<span class="badge thinking"><i>.</i><i>.</i><i>.</i></span>';
+      return `<div class="cast-card ${det ? 'det' : ''} ${done ? 'done' : ''} ${p.connected ? '' : 'gone'}" style="--d:${(i * 0.37) % 2.2}s">
+        <div class="cast-pic"><img src="${esc(c.avatar)}" alt="">${alibiTags((state.testimony || {})[p.id])}</div>
+        <b>${esc(c.name)}</b>${badge}
+      </div>`;
+    }).join('');
+  }
+
+  // ---------- the narrator ----------
+
+  const say = (lines, done) => SFX.say(lines, done);
+
+  function narrateIntro() {
+    introText = false;
+    say(state.intro, (ok) => {
+      if (state.phase !== 'INTRO') return;
+      if (ok) return setTimeout(() => state.phase === 'INTRO' && ZB.emit('mdp:skip'), 1200);
+      // No voice: show the words, and move on after time to read them.
+      introText = true;
+      const n = stage.querySelector('.narration');
+      if (n) n.classList.add('show');
+      setTimeout(() => state.phase === 'INTRO' && ZB.emit('mdp:skip'), state.intro.length * 3400 + 3000);
+    });
+  }
+
   function onPhaseChange(phase, prev) {
     lastPhase = phase;
     lastDone = 0;
+    SFX.music.mood(['R1_ASK', 'R2_ASK', 'VERDICT', 'REVEAL'].includes(phase) ? 'tense' : 'calm');
+    const lines = {
+      R1_ANSWER: 'Round one. The scene. Describe the room where it happened.',
+      R2_DRAW: 'Round two. The weapon. The witnesses only caught a glimpse of it, in the dark.',
+      R3_WORD: 'Round three. The silhouette. A figure fled the scene. Describe it, in one word.',
+      R1_ASK: 'Interrogation. Detective, who will you question?',
+      R2_ASK: 'Interrogation. Detective, who will you question?',
+      VERDICT: 'Detective. Study the evidence, and name the killer.',
+    };
+    if (phase === 'INTRO') setTimeout(narrateIntro, 1600);
+    else if (phase === 'R1_RECAP' || phase === 'R2_RECAP') setTimeout(() => state.phase === phase && say(recapLine(phase === 'R1_RECAP' ? 1 : 2)), 900);
+    else if (lines[phase]) setTimeout(() => state.phase === phase && say(lines[phase]), 900);
+    else if (phase !== 'REVEAL') SFX.hush();
     if (phase === 'ROLE_REVEAL') SFX.gong();
     if (phase === 'INTRO') SFX.thunder();
     if (['R1_ANSWER', 'R2_DRAW', 'R3_WORD'].includes(phase)) SFX.gong();
+    if (['R1_ASK', 'R2_ASK'].includes(phase)) SFX.sting();
     if (phase === 'END' && prev && state.reveal) {
       if (state.reveal.winner === 'detective') SFX.good(); else SFX.bad();
     }
@@ -173,32 +331,43 @@
         </div>`;
 
       case 'INTRO':
+        // The narrator reads the story aloud. The words only show if the browser can't speak.
         return `<div class="intro">
-          <div class="scene-wrap">${MDPScene.table(state.players.map((p) => p.cardId))}</div>
-          <div class="narration">${state.intro.map((l, i) => `<p style="animation-delay:${0.8 + i * 3.4}s">${esc(l)}</p>`).join('')}</div>
+          <div class="scene-wrap">${sceneArt ? `<img class="scene-art" src="${SCENE_SRC}" alt="The victim face-down in his soup at the head of the dinner table">` : MDPScene.table([])}</div>
+          <div class="narration ${introText ? 'show' : ''}">${state.intro.map((l, i) => `<p style="animation-delay:${0.3 + i * 3.4}s">${esc(l)}</p>`).join('')}</div>
           <button class="btn ghost sm skip" data-act="skip">Skip intro ›</button>
         </div>`;
 
       case 'R1_ANSWER':
         return `<div class="round">
           ${roundHead(1, 'The Scene', 'Witnesses saw where it happened. The killer did not.')}
-          <div class="prompt panel">“${redact(state.prompt)}”</div>
-          <p class="hint">Suspects, answer on your phones. The Detective waits.</p>
+          <div class="prompt panel">“Describe the room where it happened.”</div>
+          <p class="hint">Each suspect fills in the blanks of a sentence, using only the words on their phone.</p>
           ${progressHtml()}
         </div>`;
 
       case 'R1_PICK':
         return `<div class="pick">
-          ${roundHead(1, 'Which answer fits the scene least?', 'The Detective is choosing on their phone.')}
+          ${roundHead(1, 'Which sentence fits the room least?', 'The Detective is choosing on their phone.')}
           <div class="entries text n${state.entries.length}">
             ${state.entries.map((e, i) => `<div class="entry fade-up" style="animation-delay:${i * 0.12}s">
               <span class="label">${e.label}</span><p>${esc(e.text)}</p></div>`).join('')}
           </div>
         </div>`;
 
+      case 'R1_ASK':
+        return askScreen(1);
+
+      case 'R2_ASK':
+        return askScreen(2);
+
+      case 'R1_RECAP':
+      case 'R2_RECAP':
+        return recapHtml(state.phase === 'R1_RECAP' ? 1 : 2);
+
       case 'R2_DRAW':
         return `<div class="round">
-          ${roundHead(2, 'The Weapon', 'Witnesses saw what it was. The killer is guessing.')}
+          ${roundHead(2, 'The Weapon', 'Witnesses only glimpsed it in the dark. The killer saw nothing.')}
           <div class="prompt panel">“Draw the murder weapon.”</div>
           <p class="hint">Suspects are drawing on their phones.</p>
           ${progressHtml()}
@@ -222,11 +391,19 @@
         </div>`;
 
       case 'VERDICT':
+        // Everything each suspect gave, by name.
         return `<div class="verdict">
           <div class="eyebrow">The verdict</div>
-          <h1 class="huge">The Detective is deliberating…</h1>
-          <p class="sub">Words the suspects used for the fleeing figure:</p>
-          <div class="words">${state.words.map((w, i) => `<span class="word fade-up" style="animation-delay:${i * 0.15}s; --r:${((i * 37) % 9) - 4}deg">${esc(w)}</span>`).join('')}</div>
+          <h1>The Detective is deliberating…</h1>
+          <div class="board n${state.board.length}">${state.board.map((e, i) => {
+            const c = playerCard(e.playerId);
+            return c ? `<div class="ev-card fade-up" style="animation-delay:${i * 0.15}s">
+              <div class="ev-who"><img src="${esc(c.avatar)}" alt=""><b>${esc(c.name)}</b>${alibiTags(e.room || e.weapon ? e : null)}</div>
+              <p class="ev-line">“${esc(e.r1 || '(said nothing)')}”</p>
+              ${drawingImg(e.r2)}
+              <span class="word" style="--r:${((i * 37) % 7) - 3}deg">${esc(e.r3 || '…')}</span>
+            </div>` : '';
+          }).join('')}</div>
         </div>`;
 
       case 'REVEAL':
@@ -274,9 +451,11 @@
           <div class="kc-body">
             <span class="chip red">The killer</span>
             <h1>${esc(killer.name)}</h1>
-            <p class="kc-title">${esc(killer.title)}</p>
-            <ul class="traits">${killer.traits.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
-            <p class="catch">“${esc(killer.catchphrase)}”</p>
+            <div class="kc-facts">
+              <div class="fact"><span class="eyebrow">In</span><b>${esc(r.secret.location)}</b></div>
+              <div class="fact">${r.weaponImage ? `<img src="${r.weaponImage}" alt="">` : ''}<div><span class="eyebrow">With</span><b>${esc(r.secret.weapon)}</b></div></div>
+            </div>
+            ${r.killerCatchphrase ? `<p class="catch">“${esc(r.killerCatchphrase)}”</p>` : ''}
           </div>
         </div>
         <div class="accusation ${right ? 'right' : 'wrong'}">
@@ -288,9 +467,9 @@
     if (step === 2) {
       return `<div class="replay">
         <div class="replay-head"><div class="eyebrow">Round 1 replay · The Scene</div>
-          <h2>“${esc(r.prompts.r1).replace(esc(r.secret.location), `<span class="gold">${esc(r.secret.location)}</span>`)}”</h2></div>
+          <h2>It happened in <span class="gold">${esc(r.secret.location)}</span></h2></div>
         <div class="entries text reveal n${r.r1.length}">
-          ${r.r1.map((e, i) => replayEntry(e, r.r1Pick, `<p>${esc(e.text)}</p>`, i)).join('')}
+          ${r.r1.map((e, i) => replayEntry(e, r.r1Pick, `<p>${esc(e.text)}</p>`, i, saidLine(e, 'Was in'))).join('')}
         </div>
         ${pickVerdict(r.r1Pick, r.score.r1)}
       </div>`;
@@ -298,9 +477,9 @@
     if (step === 3) {
       return `<div class="replay">
         <div class="replay-head"><div class="eyebrow">Round 2 replay · The Weapon</div>
-          <h2>The weapon was <span class="gold">${esc(r.secret.weapon)}</span></h2></div>
+          <h2>${r.weaponImage ? `<img class="weapon-pic" src="${r.weaponImage}" alt="">` : ''}The weapon was <span class="gold">${esc(r.secret.weapon)}</span></h2></div>
         <div class="entries draw reveal n${r.r2.length}">
-          ${r.r2.map((e, i) => replayEntry(e, r.r2Pick, drawingImg(e.png), i)).join('')}
+          ${r.r2.map((e, i) => replayEntry(e, r.r2Pick, drawingImg(e.png), i, saidLine(e, 'Saw'))).join('')}
         </div>
         ${pickVerdict(r.r2Pick, r.score.r2)}
       </div>`;
@@ -336,11 +515,17 @@
     </div>`;
   }
 
-  function replayEntry(e, pickLabel, inner, i) {
+  // What a suspect said (or would have said) when questioned. The killer's bluff shows in red.
+  function saidLine(e, verb) {
+    if (!e.said) return '';
+    return `<div class="said ${e.isKiller ? 'bluff' : ''}">${e.asked ? '🔍 ' : ''}${verb} ${esc(e.said)}</div>`;
+  }
+
+  function replayEntry(e, pickLabel, inner, i, extra = '') {
     const picked = e.label === pickLabel;
     return `<div class="entry fade-up ${e.isKiller ? 'killer' : ''} ${picked ? 'picked' : ''}" style="animation-delay:${i * 0.18}s">
       <span class="label">${e.label}</span>${inner}
-      <div class="by">${avatarChip(e.playerId)}</div>
+      <div class="by">${avatarChip(e.playerId)}</div>${extra}
       <div class="tags">${e.isKiller ? '<span class="chip red">Killer</span>' : ''}${picked ? '<span class="chip">🔍 Detective’s pick</span>' : ''}</div>
     </div>`;
   }
@@ -399,9 +584,13 @@
     }));
   }
 
-  ZB.socket.on('reveal:step', ({ step }) => {
-    if (step === 0) SFX.drumroll(3.4);
-    if (step === 1) SFX.sting();
+  ZB.socket.on('reveal:step', ({ step, data }) => {
+    if (step === 0) { SFX.hush(); SFX.drumroll(3.4); say('The killer is…'); }
+    if (step === 1) {
+      SFX.sting();
+      const k = data && ZB.card((state && state.players.find((p) => p.id === data.killerId) || {}).cardId);
+      if (k) setTimeout(() => say([`${k.name}. In ${data.secret.location}, with ${data.secret.weapon}.`, data.killerCatchphrase]), 1200);
+    }
   });
 
   ZB.onState((s) => {
@@ -411,7 +600,7 @@
 
   // ---------- timer ----------
 
-  const TIMED_INPUT = ['R1_ANSWER', 'R1_PICK', 'R2_DRAW', 'R2_PICK', 'R3_WORD', 'VERDICT'];
+  const TIMED_INPUT = ['R1_ANSWER', 'R1_PICK', 'R1_ASK', 'R1_RECAP', 'R2_DRAW', 'R2_PICK', 'R2_ASK', 'R2_RECAP', 'R3_WORD', 'VERDICT'];
   setInterval(() => {
     if (!state || !state.deadline || state.paused || !TIMED_INPUT.includes(state.phase)) {
       timerEl.classList.add('off');

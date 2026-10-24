@@ -1,12 +1,13 @@
 // Zachbox Games: the host-screen lobby every game shares.
 // Room code, QR code, the card grid filling in, and the Start button.
 //
-//   ZBHostLobby.render(el, { state, room, title, tagline, howTo, onStart })
+//   ZBHostLobby.render(el, { state, room, title, tagline, howTo, onStart,
+//     listTitle, startLabel, noun, logo })   the last four are optional
 
 (function () {
   let seated = new Set();
 
-  function render(el, { state, room, title, tagline, howTo, onStart }) {
+  function render(el, { state, room, title, tagline, howTo, onStart, listTitle = 'The guest list', startLabel = 'Start the dinner party', noun = 'guest', logo = '/shared/logo.png' }) {
     const lobby = state.lobby;
     const byCard = new Map(lobby.players.map((p) => [p.cardId, p]));
     const count = lobby.players.length;
@@ -20,7 +21,7 @@
         ? `${p.isVip ? '<span class="chip">VIP</span>' : ''}${p.connected ? '' : '<span class="chip red">Away</span>'}`
         : '<span class="chip dim">Open seat</span>';
       return `<div class="lobby-seat ${p ? 'taken' : 'open'} ${isNew ? 'just' : ''}">
-        ${ZB.cardHtml(c.id, { html: `<div class="seat-chips">${chips}</div>` })}
+        ${ZB.cardHtml(c.id, { eyes: true, html: `<div class="seat-chips">${chips}</div>` })}
       </div>`;
     }).join('');
     seated = new Set(lobby.players.map((p) => p.cardId));
@@ -28,7 +29,7 @@
     el.innerHTML = `
       <div class="lobby">
         <div class="lobby-left">
-          <div class="eyebrow">Zachbox Games presents</div>
+          <div class="lobby-presents"><img class="lobby-logo" src="${ZB.esc(logo)}" alt="Zachbox Games"><span class="eyebrow">presents</span></div>
           <h1 class="lobby-title">${ZB.esc(title)}</h1>
           <p class="lobby-tag">${ZB.esc(tagline)}</p>
           <div class="lobby-join panel">
@@ -44,13 +45,13 @@
         </div>
         <div class="lobby-right">
           <div class="lobby-head">
-            <h2>The guest list</h2>
+            <h2>${ZB.esc(listTitle)}</h2>
             <span class="lobby-count">${count} / ${lobby.maxPlayers}</span>
           </div>
           <div class="lobby-grid">${cards}</div>
           <div class="lobby-start">
-            <button class="btn" id="lobbyStart" ${lobby.canStart ? '' : 'disabled'}>Start the dinner party</button>
-            <span class="muted">${need ? `Need ${need} more guest${need === 1 ? '' : 's'} to start.` : 'Everyone in? The host or the VIP can start.'}</span>
+            <button class="btn" id="lobbyStart" ${lobby.canStart ? '' : 'disabled'}>${ZB.esc(startLabel)}</button>
+            <span class="muted">${need ? `Need ${need} more ${noun}${need === 1 ? '' : 's'} to start.` : 'Everyone in? The host or the VIP can start.'}</span>
           </div>
         </div>
       </div>`;

@@ -20,6 +20,7 @@
     --plane: #0d0d0d; --surface: #1a1a19; --wash: rgba(255,255,255,.07);
     --ink: #fff; --ink-2: #c3c2b7; --muted: #898781;
     --border: rgba(255,255,255,.12); --accent: #3987e5;
+    --good: #2fb36a; --bad: #e0574a;
   }
   * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
@@ -43,43 +44,68 @@
     color: var(--ink-2); font-size: .86rem; font-weight: 600; min-height: 38px;
   }
   .regions button[aria-pressed="true"] { background: var(--ink); color: var(--plane); }
+  .regions button.miss { color: var(--bad); }
+  .regions button.miss[aria-pressed="true"] { background: var(--bad); color: #fff; }
+  .count b { font-weight: 650; } .count .g { color: var(--good); } .count .r { color: var(--bad); }
   .count { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: .82rem; color: var(--muted);
            font-variant-numeric: tabular-nums; }
   .bar { flex: 1; height: 4px; border-radius: 999px; background: var(--wash); overflow: hidden; }
   .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width .25s; }
 
-  /* ── The card: the whole middle of the screen is one tap target ── */
+  /* ── The card. Tap to see the country; once it shows, swipe right if you knew it, left if not. ── */
+  .deckwrap { flex: 1 1 auto; position: relative; margin: 14px 16px 0; }
   #card {
-    flex: 1 1 auto; margin: 14px 16px 16px; border-radius: 24px; background: var(--surface);
+    position: absolute; inset: 0; border-radius: 24px; background: var(--surface);
     border: 1px solid var(--border); display: flex; flex-direction: column; align-items: center;
     justify-content: center; gap: 18px; padding: 24px 20px; text-align: center; cursor: pointer;
+    touch-action: none; will-change: transform; overflow: hidden;
   }
-  #card:active { transform: scale(.99); }
+  #card.back { transition: transform .2s ease; }
+  #card.fly { transition: transform .22s ease-in, opacity .22s ease-in; opacity: 0; }
+  /* The colour washes in as the card leans: green to the right, red to the left. */
+  #card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+                 background: var(--tint, transparent); opacity: var(--lean, 0); }
+  .stamp { position: absolute; top: 22px; padding: 6px 12px; border-radius: 10px; border: 3px solid;
+           font-weight: 800; font-size: 1.1rem; letter-spacing: .06em; text-transform: uppercase; opacity: 0; z-index: 1; }
+  .stamp.yes { left: 20px; color: var(--good); transform: rotate(-12deg); }
+  .stamp.no { right: 20px; color: var(--bad); transform: rotate(12deg); }
   .flag {
     font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
-    font-size: min(46vw, 34vh, 240px); line-height: 1;
+    font-size: min(46vw, 30vh, 240px); line-height: 1;
     filter: drop-shadow(0 8px 20px rgba(0,0,0,.45));
   }
-  .flag.in { animation: in .25s ease both; }
+  .in { animation: in .22s ease both; }
   @keyframes in { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
   .answer { min-height: 5.2em; display: flex; flex-direction: column; justify-content: center; }
   .name { font-size: clamp(1.6rem, 8vw, 2.4rem); font-weight: 750; letter-spacing: -.02em; line-height: 1.1; }
-  .name.in { animation: in .2s ease both; }
   .where { margin-top: 6px; font-size: .9rem; color: var(--muted); }
   .hint { font-size: .9rem; color: var(--muted); }
   .done .name { font-size: 1.8rem; }
+  .tally { margin-top: 10px; font-size: 1rem; font-weight: 650; }
+  .tally .g { color: var(--good); } .tally .r { color: var(--bad); }
+
+  /* The same two answers as buttons, under the card, for anyone who would rather tap. */
+  .marks { flex: 0 0 auto; display: flex; gap: 10px; padding: 12px 16px 14px; }
+  .marks button { flex: 1; height: 52px; border-radius: 14px; font-weight: 700; font-size: 1rem; background: var(--wash); }
+  .marks .no { color: var(--bad); } .marks .yes { color: var(--good); }
+  .marks.off button { visibility: hidden; }
+  .marks .practice { background: var(--bad); color: #fff; }
   .note { margin: 0 16px 12px; font-size: .78rem; color: var(--muted); text-align: center; }
 </style>
 </head>
 <body>
   <div class="top">
     <div class="regions" id="regions"></div>
-    <div class="count"><span id="pos">1 / 1</span><div class="bar"><i id="fill"></i></div></div>
+    <div class="count"><span id="pos"></span><div class="bar"><i id="fill"></i></div><span id="score"></span></div>
   </div>
-  <button id="card" aria-live="polite">
-    <div class="flag" id="flag"></div>
-    <div class="answer" id="answer"></div>
-  </button>
+  <div class="deckwrap">
+    <div id="card" role="button" tabindex="0" aria-live="polite">
+      <div class="stamp yes">Got it</div><div class="stamp no">Missed</div>
+      <div class="flag" id="flag"></div>
+      <div class="answer" id="answer"></div>
+    </div>
+  </div>
+  <div class="marks off" id="marks"></div>
   <p class="note" id="note" hidden>This device draws flags as letters. They show properly on a phone.</p>
 
 <script>
@@ -116,24 +142,32 @@ const COUNTRIES = {
 };
 const ALL = Object.entries(COUNTRIES).flatMap(([region, list]) =>
   list.split("|").map(s => ({ code: s.slice(0, 2), name: s.slice(3), region })));
+const BY = Object.fromEntries(ALL.map(c => [c.code, c]));
 const REGIONS = ["All", ...Object.keys(COUNTRIES)];
+const MISSED = "Missed";
+const AGAIN = 5;   // a missed flag comes back this many cards later
 
 /* Two regional-indicator letters make a flag. */
 const flagOf = (code) => String.fromCodePoint(...[...code].map(ch => 0x1F1A5 + ch.charCodeAt(0)));
 
 const $ = (id) => document.getElementById(id);
-const KEY = "flags.v1";
+const KEY = "flags.v2", PILE = "flags.missed";
 
 /*
-  S.region: the chosen region. S.deck: the codes in shuffled order. S.i: the card on screen.
-  S.shown: whether its name is showing. Kept in the browser, so the deck picks up where it was left.
+  S.region: the chosen region, or Missed. S.deck: the codes in order, missed ones put back in further on.
+  S.i: the card on screen. S.shown: whether its name is showing. S.right / S.missed: this round's answers.
+  MISS: every flag missed and not yet got right since, across rounds. Both are kept in the browser.
 */
-let S = null;
-function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+let S = null, MISS = new Set();
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(S)); localStorage.setItem(PILE, JSON.stringify([...MISS])); } catch (e) {}
+}
 function load() {
+  try { MISS = new Set((JSON.parse(localStorage.getItem(PILE)) || []).filter(c => BY[c])); } catch (e) {}
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
-    if (s && REGIONS.includes(s.region) && Array.isArray(s.deck) && s.deck.every(c => ALL.some(x => x.code === c))) return s;
+    if (s && (REGIONS.includes(s.region) || s.region === MISSED) && Array.isArray(s.deck) && s.deck.every(c => BY[c])
+        && Array.isArray(s.right) && Array.isArray(s.missed)) return s;
   } catch (e) {}
   return null;
 }
@@ -143,42 +177,132 @@ function shuffle(a) {
   return a;
 }
 function deal(region) {
-  const pool = ALL.filter(c => region === "All" || c.region === region).map(c => c.code);
-  S = { region, deck: shuffle(pool), i: 0, shown: false };
+  if (region === MISSED && !MISS.size) region = "All";
+  const pool = region === MISSED ? [...MISS] : ALL.filter(c => region === "All" || c.region === region).map(c => c.code);
+  S = { region, deck: shuffle(pool), i: 0, shown: false, right: [], missed: [] };
   save();
 }
+const left = () => new Set(S.deck.slice(S.i)).size;
 
 function paintRegions() {
-  $("regions").innerHTML = REGIONS.map(r => `<button type="button" aria-pressed="${r === S.region}" data-r="${r}">${r}</button>`).join("");
+  const chips = [...REGIONS, ...(MISS.size || S.region === MISSED ? [MISSED] : [])];
+  $("regions").innerHTML = chips.map(r => `<button type="button" class="${r === MISSED ? "miss" : ""}" aria-pressed="${r === S.region}" data-r="${r}">` +
+    `${r}${r === MISSED ? ` · ${MISS.size}` : ""}</button>`).join("");
   for (const b of $("regions").querySelectorAll("button")) b.onclick = () => { deal(b.dataset.r); paintRegions(); paint(true); };
+}
+
+function paintMarks() {
+  const done = S.i >= S.deck.length;
+  $("marks").className = "marks" + (S.shown || (done && MISS.size) ? "" : " off");
+  $("marks").innerHTML = done
+    ? (MISS.size ? `<button class="practice" id="mPractice">Practice the ${MISS.size} you missed</button>` : `<button>&nbsp;</button>`)
+    : `<button class="no" id="mNo">✗ Missed it</button><button class="yes" id="mYes">✓ Got it</button>`;
+  if ($("mNo")) { $("mNo").onclick = () => answer(false); $("mYes").onclick = () => answer(true); }
+  if ($("mPractice")) $("mPractice").onclick = () => { deal(MISSED); paintRegions(); paint(true); };
 }
 
 function paint(fresh) {
   const n = S.deck.length, done = S.i >= n;
-  $("pos").textContent = done ? `${n} / ${n}` : `${S.i + 1} / ${n}`;
-  $("fill").style.width = `${((done ? n : S.i + (S.shown ? 1 : 0)) / n) * 100}%`;
+  $("pos").textContent = done ? "Done" : `${left()} to go`;
+  $("score").innerHTML = `<b class="g">✓ ${S.right.length}</b> <b class="r">✗ ${S.missed.length}</b>`;
+  $("fill").style.width = `${(done ? 1 : S.i / n) * 100}%`;
   $("card").classList.toggle("done", done);
+  paintMarks();
   if (done) {
-    $("flag").textContent = "🎉";
-    $("answer").innerHTML = `<div class="name in">All ${n} flags</div><div class="hint" style="margin-top:8px">Tap to shuffle and go again</div>`;
+    const total = S.right.length + S.missed.length;
+    $("flag").textContent = S.missed.length ? "🏁" : "🎉";
+    $("answer").innerHTML = `<div class="name">${S.missed.length ? `${total} flags` : `All ${total}, first try`}</div>` +
+      (total ? `<div class="tally"><span class="g">✓ ${S.right.length} first try</span> · <span class="r">✗ ${S.missed.length} missed</span></div>` : "") +
+      `<div class="hint" style="margin-top:8px">Tap to shuffle and go again</div>`;
+    if (fresh) pop();
     return;
   }
-  const c = ALL.find(x => x.code === S.deck[S.i]);
-  if (fresh) {
-    $("flag").textContent = flagOf(c.code);
-    $("flag").classList.remove("in"); void $("flag").offsetWidth; $("flag").classList.add("in");
-  }
+  const c = BY[S.deck[S.i]];
+  if (fresh) $("flag").textContent = flagOf(c.code);
   $("answer").innerHTML = S.shown
-    ? `<div class="name in">${c.name}</div>${S.region === "All" ? `<div class="where">${c.region}</div>` : ""}`
+    ? `<div class="name in">${c.name}</div>${S.region === "All" || S.region === MISSED ? `<div class="where">${c.region}</div>` : ""}` +
+      `<div class="hint" style="margin-top:10px">Swipe → got it · ← missed it</div>`
     : `<div class="hint">Tap to see the country</div>`;
+  if (fresh) pop();
+}
+function pop() { const f = $("flag"); f.classList.remove("in"); void f.offsetWidth; f.classList.add("in"); }
+
+/*
+  Got it: the flag leaves the deck and the Missed pile. Missed: it goes on the pile and comes back AGAIN
+  cards later, until it is got right. Only a flag's first answer in a round counts toward the score.
+*/
+function answer(right) {
+  const code = S.deck[S.i];
+  if (!S.right.includes(code) && !S.missed.includes(code)) (right ? S.right : S.missed).push(code);
+  if (right) MISS.delete(code);
+  else {
+    MISS.add(code);
+    S.deck.splice(Math.min(S.deck.length, S.i + 1 + AGAIN), 0, code);
+  }
+  S.i++; S.shown = false;
+  save(); paintRegions(); paint(true);
 }
 
-/* One tap shows the name; the next moves on. */
-$("card").onclick = () => {
-  if (S.i >= S.deck.length) { deal(S.region); return paint(true); }
+function tap() {
+  if (S.i >= S.deck.length) { deal(S.region); paintRegions(); return paint(true); }
   if (!S.shown) { S.shown = true; save(); return paint(false); }
-  S.i++; S.shown = false; save(); paint(true);
-};
+  fling(true);   // a second tap is a quick "got it", as before swiping came along
+}
+
+/* ── Swiping ── */
+const card = $("card"), FAR = 90;
+let drag = null;
+function lean(dx) {
+  const k = Math.min(1, Math.abs(dx) / FAR);
+  card.style.transform = dx ? `translateX(${dx}px) rotate(${dx / 18}deg)` : "";
+  card.style.setProperty("--tint", dx > 0 ? "rgba(47,179,106,.22)" : "rgba(224,87,74,.22)");
+  card.style.setProperty("--lean", k);
+  card.querySelector(".yes").style.opacity = dx > 0 ? k : 0;
+  card.querySelector(".no").style.opacity = dx < 0 ? k : 0;
+}
+/* Throws the card off one side, then deals the next in its place. */
+function fling(right) {
+  if (card.classList.contains("fly")) return;
+  card.classList.remove("back");
+  lean(right ? FAR : -FAR);
+  void card.offsetWidth;
+  card.classList.add("fly");
+  card.style.transform = `translateX(${right ? "" : "-"}130vw) rotate(${right ? 24 : -24}deg)`;
+  setTimeout(() => {
+    card.classList.remove("fly"); lean(0);
+    answer(right);
+  }, 220);
+}
+card.addEventListener("pointerdown", (e) => {
+  card.setPointerCapture(e.pointerId);
+  drag = { x: e.clientX, y: e.clientY, t: performance.now(), dx: 0, moved: false };
+  card.classList.remove("back");
+});
+card.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  drag.dx = e.clientX - drag.x;
+  if (!drag.moved && Math.hypot(drag.dx, e.clientY - drag.y) < 8) return;
+  drag.moved = true;
+  // Before the name shows there is nothing to answer yet, so the card only gives a little.
+  lean(S.shown && S.i < S.deck.length ? drag.dx : drag.dx * .15);
+});
+card.addEventListener("pointerup", () => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  if (!d.moved) return tap();
+  const fast = Math.abs(d.dx) / (performance.now() - d.t) > .6 && Math.abs(d.dx) > 30;
+  if (S.shown && S.i < S.deck.length && (Math.abs(d.dx) > FAR || fast)) return fling(d.dx > 0);
+  card.classList.add("back"); lean(0);
+  // A swipe on a hidden flag shows its name, so the answer is never skipped.
+  if (!S.shown && S.i < S.deck.length) { S.shown = true; save(); paint(false); }
+});
+card.addEventListener("pointercancel", () => { drag = null; card.classList.add("back"); lean(0); });
+
+addEventListener("keydown", (e) => {
+  if (e.key === "ArrowRight" && S.shown) fling(true);
+  else if (e.key === "ArrowLeft" && S.shown) fling(false);
+  else if (e.key === " " || e.key === "Enter") { e.preventDefault(); tap(); }
+});
 
 /* Windows has no flag emoji and draws the two letters instead. Say so, rather than leave a puzzle. */
 function flagsDraw() {

@@ -836,10 +836,20 @@ start over. Each map keeps its own best score in the browser. Pinch to zoom, dra
 ## flags.html
 
 Flag Cards: flash cards for the flags of the world, made for a phone. A card shows a flag. Tap
-anywhere to see the country's name, and tap again for the next flag. The deck holds the 193 UN
-members plus Vatican City, Palestine and Taiwan, shuffled, and the chips at the top narrow it to
-one region: Africa, the Americas, Asia, Europe or Oceania. The deck and your place in it are
-kept in the browser, so closing the page picks up where you left off.
+anywhere to see the country's name. Then swipe the card right if you knew it or left if you
+didn't, or use the **Got it** and **Missed it** buttons under it; a second tap also counts as
+got it. A missed flag comes back five cards later, and keeps coming back until you get it.
+The top bar counts the flags still to go and this round's first-try answers, and the end of
+a round shows the tally.
+
+Every flag you miss goes on a **Missed** pile, which is kept between visits. A flag leaves the
+pile once you get it right, wherever it comes up. When the pile has flags in it, a red
+**Missed** chip at the top deals just those, so you can drill the ones you don't know.
+
+The deck holds the 193 UN members plus Vatican City, Palestine and Taiwan, shuffled, and the
+other chips narrow it to one region: Africa, the Americas, Asia, Europe or Oceania. The deck,
+your place in it and the pile are kept in the browser, so closing the page picks up where you
+left off. On a computer, the arrow keys answer and the space bar flips.
 
 The flags are the phone's own emoji, built from each country's two-letter code, so the page
 has no images and makes no network calls. Windows has no flag emoji and shows the two letters

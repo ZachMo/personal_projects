@@ -62,10 +62,12 @@
 
   /* ── Top: the region keys, then how far through the deck ── */
   .top { flex: 0 0 auto; padding: 12px 16px 0; }
-  .regions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 8px; padding-bottom: 6px; }
-  .regions .key { height: 54px; font-size: .74rem; letter-spacing: .01em; }
-  .regions .key .e { font-family: var(--emoji); font-size: 1.25rem; line-height: 1; }
-  .regions .key.wide { grid-column: span 2; flex-direction: row; gap: 8px; font-size: .84rem; }
+  /* One row of keys, each as wide as its word, sharing what is left over. */
+  .regions { display: flex; gap: 5px; padding-bottom: 6px; }
+  .regions .key { flex: 1 1 auto; height: 46px; padding: 0 5px; --h: 5px; border-radius: 11px;
+                  font-size: min(.76rem, 3.05vw); letter-spacing: -.01em; white-space: nowrap; }
+  .regions .key .led { top: 5px; right: 5px; width: 5px; height: 5px; }
+  .regions .key small { font-size: .9em; opacity: .75; margin-left: 2px; }
   .regions .key.miss { --top: #f6c9c3; --face: #eeb2aa; --side: #b8675d; --kink: #6e211a; }
   .regions .key.miss.down { --top: #ffd9d3; }
   .count { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: .82rem; color: var(--muted);
@@ -261,13 +263,12 @@ function deal(region) {
 const left = () => new Set(S.deck.slice(S.i)).size;
 
 /* The keys along the top: All, each region, and the Missed pile, which stays dark until something is on it. */
-const ICON = { All: "🗺️", Africa: "🌍", Americas: "🌎", Asia: "🌏", Europe: "🏰", Oceania: "🏝️", [MISSED]: "🔁" };
 function paintRegions() {
   $("regions").innerHTML = [...REGIONS, MISSED].map(r => {
     const miss = r === MISSED, on = r === S.region;
-    return `<button type="button" class="key${miss ? " miss wide" : ""}${on ? " down" : ""}" aria-pressed="${on}" data-r="${r}"` +
-      `${miss && !MISS.size && !on ? " disabled" : ""}><span class="led"></span><span class="e">${ICON[r]}</span>` +
-      `<span>${miss ? `Missed · ${MISS.size}` : r}</span></button>`;
+    return `<button type="button" class="key${miss ? " miss" : ""}${on ? " down" : ""}" aria-pressed="${on}" data-r="${r}"` +
+      `${miss && !MISS.size && !on ? " disabled" : ""}><span class="led"></span>` +
+      `<span>${miss ? `Missed<small>${MISS.size}</small>` : r}</span></button>`;
   }).join("");
   for (const b of $("regions").querySelectorAll("button")) b.onclick = () => { deal(b.dataset.r); paintRegions(); paint(true); };
 }

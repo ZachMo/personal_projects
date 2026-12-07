@@ -62,14 +62,20 @@
 
   /* ── Top: the region keys, then how far through the deck ── */
   .top { flex: 0 0 auto; padding: 12px 16px 0; }
-  /* One row of keys, each as wide as its word, sharing what is left over. */
-  .regions { display: flex; gap: 5px; padding-bottom: 6px; }
-  .regions .key { flex: 1 1 auto; height: 46px; padding: 0 5px; --h: 5px; border-radius: 11px;
-                  font-size: min(.76rem, 3.05vw); letter-spacing: -.01em; white-space: nowrap; }
-  .regions .key .led { top: 5px; right: 5px; width: 5px; height: 5px; }
-  .regions .key small { font-size: .9em; opacity: .75; margin-left: 2px; }
-  .regions .key.miss { --top: #f6c9c3; --face: #eeb2aa; --side: #b8675d; --kink: #6e211a; }
-  .regions .key.miss.down { --top: #ffd9d3; }
+  /* One row of six keys, all the same size. */
+  .regions { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; padding-bottom: 6px; }
+  .regions .key { height: 46px; padding: 0 2px; --h: 5px; border-radius: 11px;
+                  font-size: min(.74rem, 2.8vw); letter-spacing: -.02em; white-space: nowrap; }
+  .key .led { top: 5px; right: 5px; width: 5px; height: 5px; }
+  /* The Missed pile sits at the end of the progress row, as a smaller key of its own. */
+  #missKey .key { height: 32px; padding: 0 12px 0 10px; --h: 4px; border-radius: 10px; font-size: .8rem;
+                  flex-direction: row; gap: 5px; white-space: nowrap; }
+  #missKey .key small { font-size: .9em; opacity: .75; }
+  #missKey .key .led { top: 50%; right: auto; left: 7px; margin-top: -2.5px; }
+  #missKey .key.down, #missKey .key:active { transform: translateY(2px); }
+  #missKey .key .led + span { margin-left: 6px; }
+  .key.miss { --top: #f6c9c3; --face: #eeb2aa; --side: #b8675d; --kink: #6e211a; }
+  .key.miss.down { --top: #ffd9d3; }
   .count { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: .82rem; color: var(--muted);
            font-variant-numeric: tabular-nums; font-weight: 600; }
   .count b { font-weight: 750; } .count .g { color: var(--good); } .count .r { color: var(--bad); }
@@ -174,7 +180,7 @@
   </div>
   <div class="top">
     <div class="regions" id="regions"></div>
-    <div class="count"><span id="pos"></span><div class="bar"><i id="fill"></i></div><span id="score"></span></div>
+    <div class="count"><span id="pos"></span><div class="bar"><i id="fill"></i></div><span id="score"></span><span id="missKey"></span></div>
   </div>
   <div class="deckwrap">
     <div id="card" role="button" tabindex="0" aria-live="polite">
@@ -262,15 +268,13 @@ function deal(region) {
 }
 const left = () => new Set(S.deck.slice(S.i)).size;
 
-/* The keys along the top: All, each region, and the Missed pile, which stays dark until something is on it. */
+/* The region keys along the top, and the Missed pile at the end of the progress row, dark until something is on it. */
 function paintRegions() {
-  $("regions").innerHTML = [...REGIONS, MISSED].map(r => {
-    const miss = r === MISSED, on = r === S.region;
-    return `<button type="button" class="key${miss ? " miss" : ""}${on ? " down" : ""}" aria-pressed="${on}" data-r="${r}"` +
-      `${miss && !MISS.size && !on ? " disabled" : ""}><span class="led"></span>` +
-      `<span>${miss ? `Missed<small>${MISS.size}</small>` : r}</span></button>`;
-  }).join("");
-  for (const b of $("regions").querySelectorAll("button")) b.onclick = () => { deal(b.dataset.r); paintRegions(); paint(true); };
+  const key = (r, cls, label, off) => `<button type="button" class="key${cls}${r === S.region ? " down" : ""}" aria-pressed="${r === S.region}"` +
+    ` data-r="${r}"${off ? " disabled" : ""}><span class="led"></span><span>${label}</span></button>`;
+  $("regions").innerHTML = REGIONS.map(r => key(r, "", r, false)).join("");
+  $("missKey").innerHTML = key(MISSED, " miss", `Missed <small>${MISS.size}</small>`, !MISS.size && S.region !== MISSED);
+  for (const b of document.querySelectorAll("[data-r]")) b.onclick = () => { deal(b.dataset.r); paintRegions(); paint(true); };
 }
 
 function paintMarks() {

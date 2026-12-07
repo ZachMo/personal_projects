@@ -851,6 +851,12 @@ other chips narrow it to one region: Africa, the Americas, Asia, Europe or Ocean
 your place in it and the pile are kept in the browser, so closing the page picks up where you
 left off. On a computer, the arrow keys answer and the space bar flips.
 
+The page opens on a title screen: FLAG CARDS in chunky 3D letters, each a flag colour, with
+a few flags drifting behind. A tap knocks every letter and flag off the bottom of the screen,
+each with its own hop and spin, and the game rises into place. The regions are keys like the
+buttons on an old radio: they sink when pressed, and the chosen one stays down with its lamp lit.
+The flags sit on a cream card, on a stack of two more.
+
 The flags are the phone's own emoji, built from each country's two-letter code, so the page
 has no images and makes no network calls. Windows has no flag emoji and shows the two letters
 instead; the page says so when that happens.

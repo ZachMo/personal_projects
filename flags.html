@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
 <title>Flag Cards</title>
-<meta name="description" content="Flash cards for the flags of the world. See a flag, tap to see the country, tap again for the next.">
-<meta name="theme-color" content="#0d0d0d">
+<meta name="description" content="Flash cards for the flags of the world. See a flag, tap to see the country, then swipe right if you knew it or left if you didn't.">
+<meta name="theme-color" content="#0f1a2e">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -17,47 +17,76 @@
 <style>
   :root {
     color-scheme: dark;
-    --plane: #0d0d0d; --surface: #1a1a19; --wash: rgba(255,255,255,.07);
-    --ink: #fff; --ink-2: #c3c2b7; --muted: #898781;
-    --border: rgba(255,255,255,.12); --accent: #3987e5;
-    --good: #2fb36a; --bad: #e0574a;
+    --sky: #0f1a2e; --sky-2: #1c2d4d; --ink: #fff; --muted: #9aa6bd;
+    --paper: #f7f2e7; --paper-ink: #1d2433; --paper-muted: #7b8191;
+    --good: #2fb36a; --good-d: #1d7f48; --bad: #e0574a; --bad-d: #a8382e;
+    --key: #ece6d8; --key-top: #f8f4ea; --key-side: #b9b09c; --key-ink: #2c3240;
+    --led: #ffcf3f;
+    --emoji: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
   }
   * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
   html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
   body {
-    background: var(--plane); color: var(--ink);
-    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    color: var(--ink);
+    background: radial-gradient(120% 70% at 50% 0%, var(--sky-2) 0%, var(--sky) 70%) fixed, var(--sky);
+    font: 16px/1.4 system-ui, -apple-system, "SF Pro Rounded", "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none;
     /* Taps are taps: no double-tap zoom when cards go by quickly. */
     touch-action: manipulation;
     display: flex; flex-direction: column; height: 100dvh;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
-  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+  /* A faint dot grid, like a map table. */
+  body::before { content: ""; position: fixed; inset: 0; pointer-events: none; opacity: .5;
+                 background: radial-gradient(rgba(255,255,255,.07) 1.2px, transparent 1.4px) 0 0 / 22px 22px; }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; touch-action: manipulation; }
 
-  /* ── Top: the regions, then how far through the deck ── */
-  .top { flex: 0 0 auto; padding: 12px 16px 0; }
-  .regions { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
-  .regions::-webkit-scrollbar { display: none; }
-  .regions button {
-    flex: 0 0 auto; padding: 8px 13px; border-radius: 999px; background: var(--wash);
-    color: var(--ink-2); font-size: .86rem; font-weight: 600; min-height: 38px;
+  /* ── Keys: chunky analog buttons with a top face and a side. Pressed, they sink; latched, they stay down. ── */
+  .key {
+    --h: 6px; --top: var(--key-top); --face: var(--key); --side: var(--key-side); --kink: var(--key-ink);
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    border-radius: 14px; color: var(--kink); font-weight: 750;
+    background: linear-gradient(180deg, var(--top), var(--face));
+    box-shadow: 0 var(--h) 0 var(--side), 0 calc(var(--h) + 6px) 14px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.8);
+    transform: translateY(0); transition: transform .08s ease, box-shadow .08s ease;
   }
-  .regions button[aria-pressed="true"] { background: var(--ink); color: var(--plane); }
-  .regions button.miss { color: var(--bad); }
-  .regions button.miss[aria-pressed="true"] { background: var(--bad); color: #fff; }
-  .count b { font-weight: 650; } .count .g { color: var(--good); } .count .r { color: var(--bad); }
-  .count { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: .82rem; color: var(--muted);
-           font-variant-numeric: tabular-nums; }
-  .bar { flex: 1; height: 4px; border-radius: 999px; background: var(--wash); overflow: hidden; }
-  .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width .25s; }
+  .key:active, .key.down {
+    transform: translateY(calc(var(--h) - 2px));
+    box-shadow: 0 2px 0 var(--side), 0 3px 6px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.6), inset 0 2px 6px rgba(0,0,0,.12);
+  }
+  .key.down { --top: #fffaf0; }
+  .key[disabled] { opacity: .45; pointer-events: none; }
+  /* The lamp on a latched key. */
+  .key .led { position: absolute; top: 7px; right: 8px; width: 7px; height: 7px; border-radius: 999px; background: rgba(44,50,64,.18); }
+  .key.down .led { background: var(--led); box-shadow: 0 0 6px var(--led), 0 0 12px rgba(255,207,63,.7); }
 
-  /* ── The card. Tap to see the country; once it shows, swipe right if you knew it, left if not. ── */
-  .deckwrap { flex: 1 1 auto; position: relative; margin: 14px 16px 0; }
+  /* ── Top: the region keys, then how far through the deck ── */
+  .top { flex: 0 0 auto; padding: 12px 16px 0; }
+  .regions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 8px; padding-bottom: 6px; }
+  .regions .key { height: 54px; font-size: .74rem; letter-spacing: .01em; }
+  .regions .key .e { font-family: var(--emoji); font-size: 1.25rem; line-height: 1; }
+  .regions .key.wide { grid-column: span 2; flex-direction: row; gap: 8px; font-size: .84rem; }
+  .regions .key.miss { --top: #f6c9c3; --face: #eeb2aa; --side: #b8675d; --kink: #6e211a; }
+  .regions .key.miss.down { --top: #ffd9d3; }
+  .count { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: .82rem; color: var(--muted);
+           font-variant-numeric: tabular-nums; font-weight: 600; }
+  .count b { font-weight: 750; } .count .g { color: var(--good); } .count .r { color: var(--bad); }
+  .bar { flex: 1; height: 6px; border-radius: 999px; background: rgba(255,255,255,.1); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: inherit; transition: width .3s;
+           background: linear-gradient(90deg, #4aa3ff, #7fd1ff); box-shadow: 0 0 10px rgba(74,163,255,.6); }
+
+  /* ── The card: paper on the table. Tap to see the country; then swipe right if you knew it, left if not. ── */
+  .deckwrap { flex: 1 1 auto; position: relative; margin: 14px 18px 0; }
+  /* Two cards peek out behind, so it reads as a deck. */
+  .deckwrap::before, .deckwrap::after { content: ""; position: absolute; inset: 10px 8px -8px; border-radius: 26px;
+    background: #d9d2c2; transform: rotate(-2.2deg); box-shadow: 0 10px 24px rgba(0,0,0,.3); }
+  .deckwrap::after { background: #e8e2d4; transform: rotate(1.6deg); inset: 6px 4px -4px; }
   #card {
-    position: absolute; inset: 0; border-radius: 24px; background: var(--surface);
-    border: 1px solid var(--border); display: flex; flex-direction: column; align-items: center;
-    justify-content: center; gap: 18px; padding: 24px 20px; text-align: center; cursor: pointer;
+    position: absolute; inset: 0; z-index: 1; border-radius: 26px; color: var(--paper-ink);
+    background: linear-gradient(180deg, #fffdf7, var(--paper));
+    box-shadow: 0 18px 40px rgba(0,0,0,.45), inset 0 0 0 1px rgba(0,0,0,.05);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px;
+    padding: 24px 20px; text-align: center; cursor: pointer;
     touch-action: none; will-change: transform; overflow: hidden;
   }
   #card.back { transition: transform .2s ease; }
@@ -66,34 +95,81 @@
   #card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
                  background: var(--tint, transparent); opacity: var(--lean, 0); }
   .stamp { position: absolute; top: 22px; padding: 6px 12px; border-radius: 10px; border: 3px solid;
-           font-weight: 800; font-size: 1.1rem; letter-spacing: .06em; text-transform: uppercase; opacity: 0; z-index: 1; }
+           font-weight: 850; font-size: 1.1rem; letter-spacing: .06em; text-transform: uppercase; opacity: 0; z-index: 1; }
   .stamp.yes { left: 20px; color: var(--good); transform: rotate(-12deg); }
   .stamp.no { right: 20px; color: var(--bad); transform: rotate(12deg); }
-  .flag {
-    font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
-    font-size: min(46vw, 30vh, 240px); line-height: 1;
-    filter: drop-shadow(0 8px 20px rgba(0,0,0,.45));
-  }
-  .in { animation: in .22s ease both; }
+  .flag { font-family: var(--emoji); font-size: min(44vw, 26vh, 230px); line-height: 1;
+          filter: drop-shadow(0 10px 14px rgba(29,36,51,.28)); }
+  .in { animation: in .24s ease both; }
   @keyframes in { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
   .answer { min-height: 5.2em; display: flex; flex-direction: column; justify-content: center; }
-  .name { font-size: clamp(1.6rem, 8vw, 2.4rem); font-weight: 750; letter-spacing: -.02em; line-height: 1.1; }
-  .where { margin-top: 6px; font-size: .9rem; color: var(--muted); }
-  .hint { font-size: .9rem; color: var(--muted); }
+  .name { font-size: clamp(1.6rem, 8vw, 2.4rem); font-weight: 850; letter-spacing: -.02em; line-height: 1.1; }
+  .where { margin-top: 6px; font-size: .9rem; color: var(--paper-muted); font-weight: 600; }
+  .hint { font-size: .9rem; color: var(--paper-muted); font-weight: 600; }
   .done .name { font-size: 1.8rem; }
-  .tally { margin-top: 10px; font-size: 1rem; font-weight: 650; }
-  .tally .g { color: var(--good); } .tally .r { color: var(--bad); }
+  .tally { margin-top: 10px; font-size: 1rem; font-weight: 750; }
+  .tally .g { color: var(--good-d); } .tally .r { color: var(--bad-d); }
 
-  /* The same two answers as buttons, under the card, for anyone who would rather tap. */
-  .marks { flex: 0 0 auto; display: flex; gap: 10px; padding: 12px 16px 14px; }
-  .marks button { flex: 1; height: 52px; border-radius: 14px; font-weight: 700; font-size: 1rem; background: var(--wash); }
-  .marks .no { color: var(--bad); } .marks .yes { color: var(--good); }
-  .marks.off button { visibility: hidden; }
-  .marks .practice { background: var(--bad); color: #fff; }
+  /* The same two answers as keys, under the card, for anyone who would rather tap. */
+  .marks { flex: 0 0 auto; display: flex; gap: 12px; padding: 22px 18px 20px; }
+  .marks .key { flex: 1; height: 54px; font-size: 1.02rem; flex-direction: row; gap: 8px; --h: 7px; }
+  .marks .no { --top: #f07a6e; --face: var(--bad); --side: var(--bad-d); --kink: #fff; }
+  .marks .yes { --top: #4fcd86; --face: var(--good); --side: var(--good-d); --kink: #fff; }
+  .marks .practice { --top: #f07a6e; --face: var(--bad); --side: var(--bad-d); --kink: #fff; }
+  .marks.off .key { visibility: hidden; }
   .note { margin: 0 16px 12px; font-size: .78rem; color: var(--muted); text-align: center; }
+
+  /* ── The title screen: a 3D logo that tumbles away when tapped, and the game rises in behind it ── */
+  #splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; cursor: pointer; overflow: hidden;
+            background: radial-gradient(110% 80% at 50% 30%, #24406e 0%, var(--sky) 72%); transition: opacity .5s ease .45s; }
+  #splash.go { opacity: 0; pointer-events: none; }
+  .logo { display: flex; flex-direction: column; align-items: center; gap: 6px; perspective: 600px; }
+  .logo .line { display: flex; gap: .02em; transform: rotateX(16deg); transform-style: preserve-3d; }
+  .logo .l {
+    display: inline-block; font-weight: 900; font-size: clamp(64px, 21vw, 132px); line-height: .95; letter-spacing: -.02em;
+    color: var(--c);
+    /* Stacked shadows in the letter's darker shade make the extrusion; the last one is its shadow on the table. */
+    text-shadow: 0 1px 0 var(--d), 0 2px 0 var(--d), 0 3px 0 var(--d), 0 4px 0 var(--d), 0 5px 0 var(--d),
+                 0 6px 0 var(--d), 0 7px 0 var(--d), 0 8px 0 var(--d), 0 9px 0 var(--d), 0 10px 0 var(--d),
+                 0 12px 2px rgba(0,0,0,.25), 0 22px 26px rgba(0,0,0,.45);
+    animation: bob 2.4s ease-in-out infinite; animation-delay: var(--w);
+  }
+  .logo .line.small .l { font-size: clamp(54px, 17vw, 108px); }
+  @keyframes bob { 50% { transform: translateY(-7px) rotate(var(--tilt, 0deg)); } }
+  .tapme { margin-top: 34px; font-weight: 750; font-size: .95rem; letter-spacing: .14em; text-transform: uppercase; color: #cfe0ff;
+           animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .drift { position: absolute; font-family: var(--emoji); font-size: 38px; opacity: .55; left: var(--x); top: var(--y);
+           animation: drift var(--t) ease-in-out infinite alternate; filter: drop-shadow(0 6px 8px rgba(0,0,0,.35)); }
+  @keyframes drift { to { transform: translate(var(--dx), var(--dy)) rotate(var(--r)); } }
+  /* Each piece hops, then falls under gravity off the bottom, turning as it goes. */
+  #splash.go .l, #splash.go .drift, #splash.go .tapme {
+    animation: fall var(--fall, .95s) cubic-bezier(.5, 0, .85, .55) forwards; animation-delay: var(--at, 0s);
+  }
+  @keyframes fall {
+    0% { transform: translate(0, 0) rotate(0); }
+    18% { transform: translate(calc(var(--vx, 0px) * .15), -38px) rotate(calc(var(--spin, 0deg) * .1)); }
+    100% { transform: translate(var(--vx, 0px), 115vh) rotate(var(--spin, 0deg)); }
+  }
+  /* The game rises in, piece by piece, as the logo clears. */
+  body.intro .top, body.intro .deckwrap, body.intro .marks { opacity: 0; }
+  body.enter .top, body.enter .deckwrap, body.enter .marks { animation: rise .6s cubic-bezier(.2, 1.3, .4, 1) both; }
+  body.enter .top { animation-delay: .55s; } body.enter .deckwrap { animation-delay: .68s; } body.enter .marks { animation-delay: .8s; }
+  @keyframes rise { from { opacity: 0; transform: translateY(60px) scale(.94); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    .logo .l, .drift, .tapme { animation: none !important; }
+    #splash.go { transition-delay: 0s; }
+    body.enter .top, body.enter .deckwrap, body.enter .marks { animation: none; opacity: 1; }
+  }
 </style>
 </head>
-<body>
+<body class="intro">
+  <div id="splash" role="button" tabindex="0" aria-label="Flag Cards. Tap to start.">
+    <div>
+      <div class="logo" id="logo" aria-hidden="true"></div>
+      <div class="tapme" style="text-align:center">Tap to play</div>
+    </div>
+  </div>
   <div class="top">
     <div class="regions" id="regions"></div>
     <div class="count"><span id="pos"></span><div class="bar"><i id="fill"></i></div><span id="score"></span></div>
@@ -184,10 +260,15 @@ function deal(region) {
 }
 const left = () => new Set(S.deck.slice(S.i)).size;
 
+/* The keys along the top: All, each region, and the Missed pile, which stays dark until something is on it. */
+const ICON = { All: "🗺️", Africa: "🌍", Americas: "🌎", Asia: "🌏", Europe: "🏰", Oceania: "🏝️", [MISSED]: "🔁" };
 function paintRegions() {
-  const chips = [...REGIONS, ...(MISS.size || S.region === MISSED ? [MISSED] : [])];
-  $("regions").innerHTML = chips.map(r => `<button type="button" class="${r === MISSED ? "miss" : ""}" aria-pressed="${r === S.region}" data-r="${r}">` +
-    `${r}${r === MISSED ? ` · ${MISS.size}` : ""}</button>`).join("");
+  $("regions").innerHTML = [...REGIONS, MISSED].map(r => {
+    const miss = r === MISSED, on = r === S.region;
+    return `<button type="button" class="key${miss ? " miss wide" : ""}${on ? " down" : ""}" aria-pressed="${on}" data-r="${r}"` +
+      `${miss && !MISS.size && !on ? " disabled" : ""}><span class="led"></span><span class="e">${ICON[r]}</span>` +
+      `<span>${miss ? `Missed · ${MISS.size}` : r}</span></button>`;
+  }).join("");
   for (const b of $("regions").querySelectorAll("button")) b.onclick = () => { deal(b.dataset.r); paintRegions(); paint(true); };
 }
 
@@ -195,8 +276,8 @@ function paintMarks() {
   const done = S.i >= S.deck.length;
   $("marks").className = "marks" + (S.shown || (done && MISS.size) ? "" : " off");
   $("marks").innerHTML = done
-    ? (MISS.size ? `<button class="practice" id="mPractice">Practice the ${MISS.size} you missed</button>` : `<button>&nbsp;</button>`)
-    : `<button class="no" id="mNo">✗ Missed it</button><button class="yes" id="mYes">✓ Got it</button>`;
+    ? `<button class="key practice" id="mPractice">Practice the ${MISS.size} you missed</button>`
+    : `<button class="key no" id="mNo">✗ Missed it</button><button class="key yes" id="mYes">✓ Got it</button>`;
   if ($("mNo")) { $("mNo").onclick = () => answer(false); $("mYes").onclick = () => answer(true); }
   if ($("mPractice")) $("mPractice").onclick = () => { deal(MISSED); paintRegions(); paint(true); };
 }
@@ -299,6 +380,7 @@ card.addEventListener("pointerup", () => {
 card.addEventListener("pointercancel", () => { drag = null; card.classList.add("back"); lean(0); });
 
 addEventListener("keydown", (e) => {
+  if ($("splash")) return;
   if (e.key === "ArrowRight" && S.shown) fling(true);
   else if (e.key === "ArrowLeft" && S.shown) fling(false);
   else if (e.key === " " || e.key === "Enter") { e.preventDefault(); tap(); }
@@ -313,6 +395,43 @@ function flagsDraw() {
     return g.measureText(flagOf("US")).width < 1.5 * g.measureText(flagOf("US").slice(0, 2)).width;
   } catch (e) { return true; }
 }
+
+/* ── The title screen ── */
+/* Each letter its own flag colour, with a darker shade for its sides. */
+const INKS = [["#ff5a4e", "#b02a22"], ["#ffcf3f", "#b8861a"], ["#4aa3ff", "#1f5fae"], ["#3ed08a", "#1c8a55"], ["#ffffff", "#9fb0cc"]];
+function buildSplash() {
+  let n = 0;
+  const line = (word, cls) => `<div class="line ${cls}">${[...word].map(ch => {
+    const [c, d] = INKS[n % INKS.length], k = n++;
+    return `<span class="l" style="--c:${c};--d:${d};--w:${(k * .13).toFixed(2)}s;--tilt:${k % 2 ? 2 : -2}deg">${ch}</span>`;
+  }).join("")}</div>`;
+  $("logo").innerHTML = line("FLAG", "") + line("CARDS", "small");
+  // A few flags drift behind the logo, and fall with it.
+  const pick = shuffle(ALL.slice()).slice(0, 9);
+  $("splash").insertAdjacentHTML("afterbegin", pick.map((c, i) => {
+    const x = (i % 3) * 33 + 4 + Math.random() * 18, y = Math.floor(i / 3) * 30 + 4 + Math.random() * 18;
+    return `<span class="drift" aria-hidden="true" style="--x:${x}%;--y:${y}%;--t:${(5 + Math.random() * 4).toFixed(1)}s;` +
+      `--dx:${(Math.random() * 40 - 20).toFixed(0)}px;--dy:${(Math.random() * 40 - 20).toFixed(0)}px;--r:${(Math.random() * 30 - 15).toFixed(0)}deg">${flagOf(c.code)}</span>`;
+  }).join(""));
+}
+/* Tap: every letter and flag hops and falls, at its own moment and spin, and the game rises into place. */
+function dropSplash() {
+  const sp = $("splash");
+  if (sp.classList.contains("go")) return;
+  const parts = [...sp.querySelectorAll(".l, .drift, .tapme")];
+  parts.forEach((el, i) => {
+    el.style.setProperty("--at", `${(Math.random() * .22 + (el.classList.contains("l") ? i * .025 : 0)).toFixed(2)}s`);
+    el.style.setProperty("--spin", `${(Math.random() * 160 - 80).toFixed(0)}deg`);
+    el.style.setProperty("--vx", `${(Math.random() * 120 - 60).toFixed(0)}px`);
+    el.style.setProperty("--fall", `${(.8 + Math.random() * .35).toFixed(2)}s`);
+  });
+  sp.classList.add("go");
+  document.body.classList.add("enter");
+  setTimeout(() => { document.body.classList.remove("intro", "enter"); sp.remove(); }, 1500);
+}
+buildSplash();
+$("splash").addEventListener("pointerdown", dropSplash);
+$("splash").addEventListener("keydown", (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); dropSplash(); } });
 
 S = load();
 if (!S) deal("All");

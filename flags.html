@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<title>Flag Cards</title>
+<meta name="description" content="Flash cards for the flags of the world. See a flag, tap to see the country, tap again for the next.">
+<meta name="theme-color" content="#0d0d0d">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Flag Cards">
+<link rel="icon" href="flags-icon.svg" type="image/svg+xml">
+<link rel="icon" href="flags-icon-180.png" sizes="180x180" type="image/png">
+<link rel="icon" href="flags-icon-512.png" sizes="512x512" type="image/png">
+<link rel="apple-touch-icon" href="flags-icon-180.png">
+<style>
+  :root {
+    color-scheme: dark;
+    --plane: #0d0d0d; --surface: #1a1a19; --wash: rgba(255,255,255,.07);
+    --ink: #fff; --ink-2: #c3c2b7; --muted: #898781;
+    --border: rgba(255,255,255,.12); --accent: #3987e5;
+  }
+  * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+  body {
+    background: var(--plane); color: var(--ink);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none;
+    /* Taps are taps: no double-tap zoom when cards go by quickly. */
+    touch-action: manipulation;
+    display: flex; flex-direction: column; height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+
+  /* ── Top: the regions, then how far through the deck ── */
+  .top { flex: 0 0 auto; padding: 12px 16px 0; }
+  .regions { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+  .regions::-webkit-scrollbar { display: none; }
+  .regions button {
+    flex: 0 0 auto; padding: 8px 13px; border-radius: 999px; background: var(--wash);
+    color: var(--ink-2); font-size: .86rem; font-weight: 600; min-height: 38px;
+  }
+  .regions button[aria-pressed="true"] { background: var(--ink); color: var(--plane); }
+  .count { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: .82rem; color: var(--muted);
+           font-variant-numeric: tabular-nums; }
+  .bar { flex: 1; height: 4px; border-radius: 999px; background: var(--wash); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width .25s; }
+
+  /* ── The card: the whole middle of the screen is one tap target ── */
+  #card {
+    flex: 1 1 auto; margin: 14px 16px 16px; border-radius: 24px; background: var(--surface);
+    border: 1px solid var(--border); display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 18px; padding: 24px 20px; text-align: center; cursor: pointer;
+  }
+  #card:active { transform: scale(.99); }
+  .flag {
+    font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+    font-size: min(46vw, 34vh, 240px); line-height: 1;
+    filter: drop-shadow(0 8px 20px rgba(0,0,0,.45));
+  }
+  .flag.in { animation: in .25s ease both; }
+  @keyframes in { from { opacity: 0; transform: translateY(8px) scale(.96); } to { opacity: 1; transform: none; } }
+  .answer { min-height: 5.2em; display: flex; flex-direction: column; justify-content: center; }
+  .name { font-size: clamp(1.6rem, 8vw, 2.4rem); font-weight: 750; letter-spacing: -.02em; line-height: 1.1; }
+  .name.in { animation: in .2s ease both; }
+  .where { margin-top: 6px; font-size: .9rem; color: var(--muted); }
+  .hint { font-size: .9rem; color: var(--muted); }
+  .done .name { font-size: 1.8rem; }
+  .note { margin: 0 16px 12px; font-size: .78rem; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div class="regions" id="regions"></div>
+    <div class="count"><span id="pos">1 / 1</span><div class="bar"><i id="fill"></i></div></div>
+  </div>
+  <button id="card" aria-live="polite">
+    <div class="flag" id="flag"></div>
+    <div class="answer" id="answer"></div>
+  </button>
+  <p class="note" id="note" hidden>This device draws flags as letters. They show properly on a phone.</p>
+
+<script>
+"use strict";
+
+/* Every UN member, plus Vatican City, Palestine and Taiwan. Two-letter codes, which the phone turns into flags. */
+const COUNTRIES = {
+  Africa: "DZ Algeria|AO Angola|BJ Benin|BW Botswana|BF Burkina Faso|BI Burundi|CV Cape Verde|CM Cameroon|" +
+    "CF Central African Republic|TD Chad|KM Comoros|CG Congo|CD DR Congo|CI Côte d'Ivoire|DJ Djibouti|EG Egypt|" +
+    "GQ Equatorial Guinea|ER Eritrea|SZ Eswatini|ET Ethiopia|GA Gabon|GM Gambia|GH Ghana|GN Guinea|GW Guinea-Bissau|" +
+    "KE Kenya|LS Lesotho|LR Liberia|LY Libya|MG Madagascar|MW Malawi|ML Mali|MR Mauritania|MU Mauritius|MA Morocco|" +
+    "MZ Mozambique|NA Namibia|NE Niger|NG Nigeria|RW Rwanda|ST São Tomé and Príncipe|SN Senegal|SC Seychelles|" +
+    "SL Sierra Leone|SO Somalia|ZA South Africa|SS South Sudan|SD Sudan|TZ Tanzania|TG Togo|TN Tunisia|UG Uganda|" +
+    "ZM Zambia|ZW Zimbabwe",
+  Americas: "AG Antigua and Barbuda|AR Argentina|BS Bahamas|BB Barbados|BZ Belize|BO Bolivia|BR Brazil|CA Canada|" +
+    "CL Chile|CO Colombia|CR Costa Rica|CU Cuba|DM Dominica|DO Dominican Republic|EC Ecuador|SV El Salvador|" +
+    "GD Grenada|GT Guatemala|GY Guyana|HT Haiti|HN Honduras|JM Jamaica|MX Mexico|NI Nicaragua|PA Panama|PY Paraguay|" +
+    "PE Peru|KN Saint Kitts and Nevis|LC Saint Lucia|VC Saint Vincent and the Grenadines|SR Suriname|" +
+    "TT Trinidad and Tobago|US United States|UY Uruguay|VE Venezuela",
+  Asia: "AF Afghanistan|AM Armenia|AZ Azerbaijan|BH Bahrain|BD Bangladesh|BT Bhutan|BN Brunei|KH Cambodia|CN China|" +
+    "GE Georgia|IN India|ID Indonesia|IR Iran|IQ Iraq|IL Israel|JP Japan|JO Jordan|KZ Kazakhstan|KW Kuwait|" +
+    "KG Kyrgyzstan|LA Laos|LB Lebanon|MY Malaysia|MV Maldives|MN Mongolia|MM Myanmar|NP Nepal|KP North Korea|OM Oman|" +
+    "PK Pakistan|PS Palestine|PH Philippines|QA Qatar|SA Saudi Arabia|SG Singapore|KR South Korea|LK Sri Lanka|" +
+    "SY Syria|TW Taiwan|TJ Tajikistan|TH Thailand|TL Timor-Leste|TR Turkey|TM Turkmenistan|" +
+    "AE United Arab Emirates|UZ Uzbekistan|VN Vietnam|YE Yemen",
+  Europe: "AL Albania|AD Andorra|AT Austria|BY Belarus|BE Belgium|BA Bosnia and Herzegovina|BG Bulgaria|HR Croatia|" +
+    "CY Cyprus|CZ Czechia|DK Denmark|EE Estonia|FI Finland|FR France|DE Germany|GR Greece|HU Hungary|IS Iceland|" +
+    "IE Ireland|IT Italy|LV Latvia|LI Liechtenstein|LT Lithuania|LU Luxembourg|MT Malta|MD Moldova|MC Monaco|" +
+    "ME Montenegro|NL Netherlands|MK North Macedonia|NO Norway|PL Poland|PT Portugal|RO Romania|RU Russia|" +
+    "SM San Marino|RS Serbia|SK Slovakia|SI Slovenia|ES Spain|SE Sweden|CH Switzerland|UA Ukraine|" +
+    "GB United Kingdom|VA Vatican City",
+  Oceania: "AU Australia|FJ Fiji|KI Kiribati|MH Marshall Islands|FM Micronesia|NR Nauru|NZ New Zealand|PW Palau|" +
+    "PG Papua New Guinea|WS Samoa|SB Solomon Islands|TO Tonga|TV Tuvalu|VU Vanuatu",
+};
+const ALL = Object.entries(COUNTRIES).flatMap(([region, list]) =>
+  list.split("|").map(s => ({ code: s.slice(0, 2), name: s.slice(3), region })));
+const REGIONS = ["All", ...Object.keys(COUNTRIES)];
+
+/* Two regional-indicator letters make a flag. */
+const flagOf = (code) => String.fromCodePoint(...[...code].map(ch => 0x1F1A5 + ch.charCodeAt(0)));
+
+const $ = (id) => document.getElementById(id);
+const KEY = "flags.v1";
+
+/*
+  S.region: the chosen region. S.deck: the codes in shuffled order. S.i: the card on screen.
+  S.shown: whether its name is showing. Kept in the browser, so the deck picks up where it was left.
+*/
+let S = null;
+function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && REGIONS.includes(s.region) && Array.isArray(s.deck) && s.deck.every(c => ALL.some(x => x.code === c))) return s;
+  } catch (e) {}
+  return null;
+}
+
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function deal(region) {
+  const pool = ALL.filter(c => region === "All" || c.region === region).map(c => c.code);
+  S = { region, deck: shuffle(pool), i: 0, shown: false };
+  save();
+}
+
+function paintRegions() {
+  $("regions").innerHTML = REGIONS.map(r => `<button type="button" aria-pressed="${r === S.region}" data-r="${r}">${r}</button>`).join("");
+  for (const b of $("regions").querySelectorAll("button")) b.onclick = () => { deal(b.dataset.r); paintRegions(); paint(true); };
+}
+
+function paint(fresh) {
+  const n = S.deck.length, done = S.i >= n;
+  $("pos").textContent = done ? `${n} / ${n}` : `${S.i + 1} / ${n}`;
+  $("fill").style.width = `${((done ? n : S.i + (S.shown ? 1 : 0)) / n) * 100}%`;
+  $("card").classList.toggle("done", done);
+  if (done) {
+    $("flag").textContent = "🎉";
+    $("answer").innerHTML = `<div class="name in">All ${n} flags</div><div class="hint" style="margin-top:8px">Tap to shuffle and go again</div>`;
+    return;
+  }
+  const c = ALL.find(x => x.code === S.deck[S.i]);
+  if (fresh) {
+    $("flag").textContent = flagOf(c.code);
+    $("flag").classList.remove("in"); void $("flag").offsetWidth; $("flag").classList.add("in");
+  }
+  $("answer").innerHTML = S.shown
+    ? `<div class="name in">${c.name}</div>${S.region === "All" ? `<div class="where">${c.region}</div>` : ""}`
+    : `<div class="hint">Tap to see the country</div>`;
+}
+
+/* One tap shows the name; the next moves on. */
+$("card").onclick = () => {
+  if (S.i >= S.deck.length) { deal(S.region); return paint(true); }
+  if (!S.shown) { S.shown = true; save(); return paint(false); }
+  S.i++; S.shown = false; save(); paint(true);
+};
+
+/* Windows has no flag emoji and draws the two letters instead. Say so, rather than leave a puzzle. */
+function flagsDraw() {
+  try {
+    const g = document.createElement("canvas").getContext("2d");
+    g.font = "32px 'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif";
+    // A drawn flag is one glyph. Without one, it is two letter tiles side by side, twice as wide as one.
+    return g.measureText(flagOf("US")).width < 1.5 * g.measureText(flagOf("US").slice(0, 2)).width;
+  } catch (e) { return true; }
+}
+
+S = load();
+if (!S) deal("All");
+paintRegions();
+paint(true);
+$("note").hidden = flagsDraw();
+</script>
+</body>
+</html>

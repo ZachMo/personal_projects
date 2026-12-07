@@ -1,6 +1,6 @@
 # personal_projects
 
-Thirteen pages. Each one is a single HTML file with no build step and no dependencies, apart
+Fourteen pages. Each one is a single HTML file with no build step and no dependencies, apart
 from a small QR code script in Midnight Clocktower. Open any of them in a browser. Only five
 talk to the network: the Hügelland leaderboard, Spartan Brawl and Burger Barons when you play
 them online, Midnight Clocktower, and Practica con Zach, which reads and adds shared words.
@@ -10,7 +10,7 @@ address. For a while each project had its own folder; those folder addresses are
 redirect pages, so links shared in that time still land in the right place. A `source/` folder
 holds working files, such as class handouts, and is kept out of git.
 
-The index lists nine of the pages. Manor, Isabella y el Toro, Two Marker Studio and Metro City
+The index lists ten of the pages. Manor, Isabella y el Toro, Two Marker Studio and Metro City
 are still here and still work, but are not linked from it.
 
 ## fall.html
@@ -832,6 +832,18 @@ countries, 54 African countries, and India's 36 states and union territories.
 
 Easy mode gives you four choices. Hard mode makes you type the name. Miss five and you
 start over. Each map keeps its own best score in the browser. Pinch to zoom, drag to pan.
+
+## flags.html
+
+Flag Cards: flash cards for the flags of the world, made for a phone. A card shows a flag. Tap
+anywhere to see the country's name, and tap again for the next flag. The deck holds the 193 UN
+members plus Vatican City, Palestine and Taiwan, shuffled, and the chips at the top narrow it to
+one region: Africa, the Americas, Asia, Europe or Oceania. The deck and your place in it are
+kept in the browser, so closing the page picks up where you left off.
+
+The flags are the phone's own emoji, built from each country's two-letter code, so the page
+has no images and makes no network calls. Windows has no flag emoji and shows the two letters
+instead; the page says so when that happens.
 
 ## metro_city.html
 

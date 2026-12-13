@@ -1,6 +1,6 @@
 # personal_projects
 
-Fourteen pages. Each one is a single HTML file with no build step and no dependencies, apart
+Fifteen pages. Each one is a single HTML file with no build step and no dependencies, apart
 from a small QR code script in Midnight Clocktower. Open any of them in a browser. Only five
 talk to the network: the Hügelland leaderboard, Spartan Brawl and Burger Barons when you play
 them online, Midnight Clocktower, and Practica con Zach, which reads and adds shared words.
@@ -10,7 +10,7 @@ address. For a while each project had its own folder; those folder addresses are
 redirect pages, so links shared in that time still land in the right place. A `source/` folder
 holds working files, such as class handouts, and is kept out of git.
 
-The index lists ten of the pages. Manor, Isabella y el Toro, Two Marker Studio and Metro City
+The index lists eleven of the pages. Manor, Isabella y el Toro, Two Marker Studio and Metro City
 are still here and still work, but are not linked from it.
 
 ## fall.html
@@ -832,6 +832,50 @@ countries, 54 African countries, and India's 36 states and union territories.
 
 Easy mode gives you four choices. Hard mode makes you type the name. Miss five and you
 start over. Each map keeps its own best score in the browser. Pinch to zoom, drag to pan.
+
+## marshal.html
+
+Marshal: Napoleonic battle command, a prototype made for a desktop. You command the Army of
+Sauvenne against the computer's Army of the Brandmark. Both are made up, inspired by the armies
+of the period. Each side has six infantry brigades (Guard, line and militia), three cavalry
+brigades (hussars, chasseurs and cuirassiers) and three batteries of eight guns.
+
+The map is 3 by 2 kilometres and new each battle. It has contours and hill shading, woods,
+roads, a river with one bridge and one ford, and three villages to hold. The village at the
+crossroads counts double. Units are drawn as blocks: rectangles for infantry battalions,
+triangles for cavalry squadrons, and circles for pairs of guns. So a unit's shape shows its
+size and its formation.
+
+You deploy in the shaded ground on your side. Then each turn you give orders: march (a
+right-click, and a drag to set the facing), assault, engage with fire, charge, bombard, hold,
+or fall back while still facing the enemy. You also set each unit's formation: line, column or
+square for infantry, and limbered or unlimbered for guns. When you end the turn, both armies'
+orders play out together for ten minutes. The battle runs from 14:00 to nightfall at 19:00.
+
+The rules are built around the triangle of the arms:
+
+- **Line** fires hardest, but cavalry rides it down.
+- **Column** moves fast and wins with the bayonet, but guns tear it apart.
+- **Square** stops any charge and is the best target a battery could want.
+
+Infantry forms square by itself when it sees horse coming. Steadier troops are likelier to do
+it in time, and green troops get caught half-formed.
+
+Morale matters more than men. Losses, flank fire and guns wear it down. A wavering unit won't
+go forward, and a routing one shakes the units around it. When the Guard breaks, the whole army
+feels it. Horses tire after a charge. An army breaks when enough of it has run, so there are
+many ways to win: wear the enemy down with guns, break a flank, take the villages, or hold
+them until night.
+
+The computer fights the way generals of the period were taught. It picks the weakest point,
+masses its guns on it, pins the rest of the line with musketry, brings the main body up in
+column and sends it in, and keeps the Guard back for the moment that decides the battle. It
+uses its cavalry against broken or careless infantry, and to meet yours.
+
+As in Burger Barons, the rules are one block of plain JavaScript with no drawing in it. The
+whole battle is one object, and its dice are stored in that object, so a saved battle plays
+on exactly as it would have. That is groundwork for later phases: fog of war and scouting,
+fatigue and supply, a map of the campaign, and two players online.
 
 ## flags.html
 

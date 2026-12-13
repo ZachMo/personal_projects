@@ -1,0 +1,1854 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Blackout Manor</title>
+<meta name="description" content="A one-level mockup. Explore a dark mansion with a flashlight that runs down. Find the keys, hide from the ghosts and get out.">
+<meta name="theme-color" content="#07070d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #07070d; --night: #14142a; --deep: #24264a; --slate: #3b3d6b; --dusk: #5e5a86;
+    --ink: #e9e2c9; --bright: #fff8de; --dim: #9c8fb0; --yellow: #e0b13a; --red: #b4483f; --brass: #c99760;
+    --s: 3; --padh: 240px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); overflow: hidden;
+    font: 14px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    -webkit-user-select: none; user-select: none; touch-action: none; -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none; overscroll-behavior: none; }
+  #wrap { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  body.touch #wrap { padding-top: max(8px, env(safe-area-inset-top)); padding-bottom: var(--padh); }
+  body.touch.landscape #wrap { padding: 0; }
+  #stage { position: relative; overflow: hidden; background: #000; box-shadow: 0 0 0 2px var(--night), 0 0 0 4px #000; flex: none; }
+  #screen { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; }
+
+  /* HUD, sized in game pixels so it scales with the screen */
+  .px { font-size: calc(var(--s) * 6.5px); line-height: 1.35; font-weight: 700; letter-spacing: .02em; }
+  #hud { position: absolute; left: calc(var(--s) * 4px); top: calc(var(--s) * 4px); right: calc(var(--s) * 4px);
+    display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; }
+  .chip { display: flex; align-items: center; gap: calc(var(--s) * 2px); padding: calc(var(--s) * 2px) calc(var(--s) * 3px);
+    background: rgba(7,7,13,.78); border: calc(var(--s) * 1px) solid var(--slate); }
+  #battery .torch { width: calc(var(--s) * 9px); height: calc(var(--s) * 5px); background: var(--dusk);
+    clip-path: polygon(0 25%, 60% 25%, 60% 0, 100% 0, 100% 100%, 60% 100%, 60% 75%, 0 75%); }
+  #battery.on .torch { background: var(--yellow); }
+  #cells { display: flex; gap: calc(var(--s) * 1px); }
+  #cells i { display: block; width: calc(var(--s) * 3px); height: calc(var(--s) * 6px); background: var(--deep); }
+  #cells i.full { background: var(--ink); }
+  #battery.on #cells i.full { background: var(--yellow); }
+  #battery.low #cells i.full { background: var(--red); }
+  #battery.dead #cells i.full { background: var(--dusk); animation: blink 1s steps(2) infinite; }
+  #battery .lbl { color: var(--dim); font-size: calc(var(--s) * 5px); }
+  #heart { width: calc(var(--s) * 7px); height: calc(var(--s) * 6px); background: var(--slate);
+    clip-path: polygon(0 20%, 20% 0, 45% 0, 50% 15%, 55% 0, 80% 0, 100% 20%, 100% 45%, 50% 100%, 0 45%); transition: transform .08s; }
+  #heart.beat { transform: scale(1.35); background: var(--red); }
+  .keyi { width: calc(var(--s) * 9px); height: calc(var(--s) * 5px); background: var(--deep);
+    clip-path: polygon(0 0, 40% 0, 40% 35%, 100% 35%, 100% 65%, 90% 65%, 90% 100%, 78% 100%, 78% 65%, 66% 65%, 66% 100%, 54% 100%, 54% 65%, 40% 65%, 40% 100%, 0 100%); }
+  #kBrass.have { background: var(--brass); }
+  #kFront.have { background: var(--yellow); }
+  #sign { position: absolute; left: calc(var(--s) * 4px); top: calc(var(--s) * 22px); padding: calc(var(--s) * 3px) calc(var(--s) * 6px);
+    background: var(--ink); color: var(--night); border: calc(var(--s) * 1px) solid var(--bg);
+    box-shadow: inset 0 0 0 calc(var(--s) * 1px) var(--dusk); transform: translateY(-140%); opacity: 0; transition: transform .25s, opacity .25s; }
+  #sign.show { transform: none; opacity: 1; }
+  #sign small { display: block; font-size: calc(var(--s) * 4.5px); color: var(--slate); }
+  #msg { position: absolute; left: calc(var(--s) * 4px); right: calc(var(--s) * 4px); bottom: calc(var(--s) * 4px);
+    min-height: calc(var(--s) * 26px); padding: calc(var(--s) * 4px) calc(var(--s) * 6px);
+    background: var(--ink); color: var(--night); border: calc(var(--s) * 1px) solid var(--bg);
+    box-shadow: inset 0 0 0 calc(var(--s) * 1px) var(--dusk), inset 0 0 0 calc(var(--s) * 2px) var(--ink), inset 0 0 0 calc(var(--s) * 3px) var(--slate);
+    display: none; }
+  #msg.show { display: block; }
+  #prompt { position: absolute; right: calc(var(--s) * 4px); bottom: calc(var(--s) * 4px); padding: calc(var(--s) * 1px) calc(var(--s) * 4px);
+    background: rgba(7,7,13,.82); color: var(--ink); border: calc(var(--s) * 1px) solid var(--slate); display: none; }
+  #prompt.show { display: block; }
+  #prompt b { color: var(--yellow); }
+  #fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity .25s; }
+  @keyframes blink { 50% { opacity: .25; } }
+
+  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: calc(var(--s) * 6px);
+    background: rgba(7,7,13,.9); text-align: center; }
+  .overlay[hidden] { display: none; }
+  .card { max-width: calc(var(--s) * 214px); }
+  .card h1 { margin: 0 0 .3em; font-size: calc(var(--s) * 15px); line-height: 1; letter-spacing: .06em; color: var(--bright);
+    text-shadow: calc(var(--s) * 1px) calc(var(--s) * 1px) 0 var(--slate); }
+  .card p { margin: .45em 0; font-size: calc(var(--s) * 5.5px); color: var(--ink); font-weight: 400; }
+  .card .keys { color: var(--dim); }
+  .card .keys b { color: var(--yellow); font-weight: 700; }
+  .btn { margin-top: .7em; font: inherit; font-size: calc(var(--s) * 6.5px); font-weight: 700; color: var(--night); background: var(--yellow);
+    border: 0; padding: .45em 1.2em; cursor: pointer; box-shadow: calc(var(--s) * 1px) calc(var(--s) * 1px) 0 var(--slate); }
+  .btn:focus-visible { outline: calc(var(--s) * 1px) solid var(--bright); outline-offset: calc(var(--s) * 1px); }
+
+  /* handheld layout for phones: a dark Game Boy-style shell */
+  body.touch { background: #2a2836; }
+  body.touch #stage { border-radius: 3px; box-shadow: 0 0 0 10px #14131b, 0 0 0 12px #3a3749, 0 7px 0 12px #100f16; }
+  body.touch #wrap { justify-content: center; padding: max(22px, env(safe-area-inset-top)) 0 var(--padh); }
+  body.touch.landscape #wrap { padding: 0; }
+  #pad { display: none; position: fixed; left: 0; right: 0; bottom: 0; height: var(--padh); pointer-events: none; }
+  body.touch #pad { display: block; }
+  body.touch.landscape #pad { top: 0; height: auto; }
+  #pad > * { pointer-events: auto; position: absolute; }
+
+  #dpad { width: 148px; height: 148px; left: max(22px, 6vw, env(safe-area-inset-left)); top: 42%; transform: translateY(-50%);
+    touch-action: none; transition: transform .05s; }
+  #dpad span { position: absolute; background: #17161d; }
+  #dpad .h { left: 0; right: 0; top: 49px; height: 50px; border-radius: 7px; box-shadow: 0 4px 0 #09080c, inset 0 2px 0 #2d2b37; }
+  #dpad .v { top: 0; bottom: 0; left: 49px; width: 50px; border-radius: 7px; box-shadow: 0 4px 0 #09080c, inset 0 2px 0 #2d2b37; }
+  #dpad .hub { left: 60px; top: 60px; width: 28px; height: 28px; border-radius: 50%; background: radial-gradient(circle, #0c0b10 35%, #17161d 75%); }
+  #dpad i { position: absolute; width: 0; height: 0; border: 7px solid transparent; pointer-events: none; }
+  #dpad .tu { left: 67px; top: 12px; border-bottom-color: #2f2d3a; }
+  #dpad .td { left: 67px; bottom: 12px; border-top-color: #2f2d3a; }
+  #dpad .tl { top: 67px; left: 12px; border-right-color: #2f2d3a; }
+  #dpad .tr { top: 67px; right: 12px; border-left-color: #2f2d3a; }
+  #dpad.pressed-up { transform: translateY(-50%) perspective(260px) rotateX(9deg); }
+  #dpad.pressed-down { transform: translateY(-50%) perspective(260px) rotateX(-9deg); }
+  #dpad.pressed-left { transform: translateY(-50%) perspective(260px) rotateY(-9deg); }
+  #dpad.pressed-right { transform: translateY(-50%) perspective(260px) rotateY(9deg); }
+
+  #ab { right: max(16px, 5vw, env(safe-area-inset-right)); top: 42%; transform: translateY(-50%) rotate(-25deg);
+    display: flex; gap: 20px; padding: 12px 14px 8px; border-radius: 50px; background: rgba(0,0,0,.16); }
+  .bw, .pw { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .bw button { width: 64px; height: 64px; border-radius: 50%; border: 0; padding: 0; touch-action: none; cursor: pointer;
+    background: radial-gradient(circle at 36% 30%, #b8346a, #8e1f4c 58%, #6c1338);
+    box-shadow: 0 5px 0 #3e0a22, 0 8px 10px rgba(0,0,0,.45); transition: transform .04s, box-shadow .04s; }
+  .bw button.down { transform: translateY(4px); box-shadow: 0 1px 0 #3e0a22, 0 3px 4px rgba(0,0,0,.4); }
+  .bw span, .pw span { font: 700 14px ui-monospace, "SF Mono", Menlo, monospace; color: #6f6b85; letter-spacing: .08em; }
+  #ss { left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 22px; }
+  .pw { transform: rotate(-25deg); }
+  .pw button { width: 48px; height: 13px; border-radius: 7px; border: 0; padding: 0; touch-action: none; cursor: pointer;
+    background: #4b4859; box-shadow: 0 3px 0 #1a1922, inset 0 1px 0 #66627a; }
+  .pw button.down { transform: translateY(2px); box-shadow: 0 1px 0 #1a1922; }
+  .pw span { font-size: 9px; letter-spacing: .14em; }
+  body.touch.landscape #dpad { top: 50%; }
+  body.touch.landscape #ab { top: 44%; right: max(10px, env(safe-area-inset-right)); transform: translateY(-50%) rotate(-25deg) scale(.86); }
+  body.touch.landscape #dpad { left: max(14px, env(safe-area-inset-left)); }
+  body.touch.landscape #ss { left: auto; right: max(12px, env(safe-area-inset-right)); transform: none; bottom: max(10px, env(safe-area-inset-bottom)); gap: 10px; }
+
+  #tuneBtn { position: fixed; top: 10px; right: 10px; font: 700 12px ui-monospace, monospace; color: var(--dim); background: var(--night);
+    border: 1px solid var(--slate); padding: 6px 10px; cursor: pointer; z-index: 4; }
+  body.touch #tuneBtn { display: none; }
+
+  /* tuning panel */
+  #tune { position: fixed; top: 0; right: 0; bottom: 0; width: min(330px, 92vw); background: var(--night); border-left: 2px solid var(--slate);
+    padding: 16px; overflow-y: auto; font-size: 12px; z-index: 5; touch-action: pan-y; }
+  #tune[hidden] { display: none; }
+  #tune h2 { margin: 0 0 4px; font-size: 14px; color: var(--bright); }
+  #tune p { margin: 0 0 12px; color: var(--dim); }
+  #tune label { display: block; margin: 10px 0 2px; }
+  #tune label span { float: right; color: var(--yellow); }
+  #tune input[type=range] { width: 100%; accent-color: var(--yellow); touch-action: pan-x; }
+  #tune .row { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+  #tune button { font: inherit; color: var(--ink); background: var(--deep); border: 1px solid var(--slate); padding: 8px 10px; cursor: pointer; }
+  #tune .check { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <canvas id="screen" width="240" height="160" aria-label="Blackout Manor game screen"></canvas>
+    <div id="hud" class="px">
+      <div id="battery" class="chip"><div class="torch"></div><div id="cells"></div><span class="lbl" id="batLbl"></span></div>
+      <div class="chip"><div id="heart"></div><div id="kBrass" class="keyi" title="Brass key"></div><div id="kFront" class="keyi" title="Front door key"></div></div>
+    </div>
+    <div id="sign" class="px"></div>
+    <div id="prompt" class="px"></div>
+    <div id="msg" class="px" role="status" aria-live="polite"></div>
+    <div id="fade"></div>
+    <div id="title" class="overlay px">
+      <div class="card">
+        <h1>BLACKOUT MANOR</h1>
+        <p>The front door slammed shut behind you. Find the key and get out.</p>
+        <p>In the dark, the ghosts come straight for you. Light drives them away, but your flashlight runs down. Lamps keep you safe for a while. When you can't run, hide and watch.</p>
+        <p class="keys" id="keysLine"></p>
+        <button class="btn" id="startBtn">Enter the house</button>
+      </div>
+    </div>
+    <div id="end" class="overlay px" hidden>
+      <div class="card">
+        <h1>YOU GOT OUT</h1>
+        <p id="endStats"></p>
+        <button class="btn" id="againBtn">Play again</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="pad">
+  <div id="dpad" aria-label="Direction pad"><span class="h"></span><span class="v"></span><span class="hub"></span><i class="tu"></i><i class="td"></i><i class="tl"></i><i class="tr"></i></div>
+  <div id="ab"><div class="bw"><button id="bB" aria-label="B button"></button><span>B</span></div><div class="bw"><button id="bA" aria-label="A button"></button><span>A</span></div></div>
+  <div id="ss"><div class="pw"><button id="bSelect" aria-label="Select button"></button><span>SELECT</span></div><div class="pw"><button id="bStart" aria-label="Start button"></button><span>START</span></div></div>
+</div>
+<button id="tuneBtn" aria-label="Open the tuning panel">Tune</button>
+<aside id="tune" hidden aria-label="Tuning panel">
+  <h2>Tuning</h2>
+  <p>Change a value and the game uses it at once. The game pauses while this panel is open.</p>
+  <div id="tuneRows"></div>
+  <label class="check"><input type="checkbox" id="reveal"> Show the house lit (debug)</label>
+  <div class="row"><button id="tuneReset">Reset values</button><button id="tuneRestart">Restart level</button><button id="tuneClose">Close</button></div>
+</aside>
+
+<script>
+(() => {
+'use strict';
+
+// ================================================================ tuning
+const DEFAULTS = {
+  batterySeconds: 12,      // how long a full flashlight lasts
+  rechargeSeconds: 14,     // empty to full, flashlight off, in the dark
+  lampChargeSeconds: 3,    // empty to full while you stand in lamp light
+  restartAt: 0.3,          // a dead flashlight comes back at this charge
+  lampBurnSeconds: 40,     // a lamp stays on this long
+  lampCooldownSeconds: 8,  // and needs this long before it lights again
+  ghostWander: 20,         // px per second
+  ghostChase: 46,          // you walk at 80
+  ghostLunge: 1.7,         // speed multiplier inside 4 tiles
+  senseDark: 9,            // tiles: a ghost in your wing comes for you inside this range
+  fleeLight: 1.3,          // how much flashlight it takes to drive a ghost off
+  hideEyes: 1.2,           // how much you can see from a hiding place
+  beamCoreDeg: 18,
+  beamSpreadDeg: 64,
+  beamRange: 8,            // tiles
+  ambient: 0,
+  stepTime: 0.2,
+};
+const CONFIG = Object.assign({}, DEFAULTS, { reveal: false });
+const TUNE = [
+  ['batterySeconds', 'Flashlight lasts (s)', 3, 30, 1],
+  ['rechargeSeconds', 'Recharge in the dark (s)', 4, 60, 1],
+  ['lampChargeSeconds', 'Recharge by a lamp (s)', 1, 20, 1],
+  ['restartAt', 'Dead light returns at', 0.05, 1, 0.05],
+  ['lampBurnSeconds', 'Lamp burns (s)', 10, 120, 5],
+  ['lampCooldownSeconds', 'Lamp cool-down (s)', 0, 30, 1],
+  ['ghostWander', 'Ghost drift speed', 5, 60, 1],
+  ['ghostChase', 'Ghost chase speed', 10, 90, 1],
+  ['ghostLunge', 'Close-range lunge (×)', 1, 2.5, 0.1],
+  ['senseDark', 'Ghost senses you from (tiles)', 2, 20, 1],
+  ['fleeLight', 'Light needed to scare a ghost', 0.5, 3, 0.1],
+  ['hideEyes', 'How well you see when hidden', 0, 2, 0.05],
+  ['beamCoreDeg', 'Bright beam width (°)', 4, 40, 1],
+  ['beamSpreadDeg', 'Dim spread width (°)', 20, 120, 2],
+  ['beamRange', 'Beam reach (tiles)', 3, 14, 0.5],
+  ['ambient', 'Ambient light', 0, 1.5, 0.05],
+  ['stepTime', 'Seconds per step', 0.1, 0.4, 0.01],
+];
+
+// ================================================================ screen & palette
+let VW = 240, VH = 160; // the game resolution; phones get a shape that fills the screen
+const TS = 16;
+const PAL = ['#07070d', '#14142a', '#24264a', '#3b3d6b', '#5e5a86', '#9c8fb0', '#e9e2c9', '#fff8de',
+  '#2e1f22', '#5a3a2e', '#8e5f3c', '#c99760', '#2f4a3e', '#4f7a5a', '#6e2633', '#b4483f',
+  '#e0b13a', '#9ff0e8', '#d9fff8', '#1c2b30'];
+
+// A material is a ramp of four palette colours: dark, dim, lit, bright.
+// The dark and dim steps are cold blues, so the house only shows its colour in real light.
+const MATS = [], M = {};
+function mat(name, ramp, emit = 0) { M[name] = MATS.length; MATS.push({ ramp, emit }); }
+mat('void', [0, 0, 0, 0]);
+mat('k', [0, 0, 0, 1]);
+mat('floor', [0, 2, 9, 10]);
+mat('floorSeam', [0, 1, 8, 9]);
+mat('floorHi', [0, 2, 10, 11]);
+mat('shadow', [0, 0, 1, 8]);
+mat('rug', [0, 2, 14, 15]);
+mat('rugDark', [0, 1, 8, 14]);
+mat('rugEdge', [0, 3, 11, 16]);
+mat('tileA', [0, 3, 5, 6]);
+mat('tileB', [0, 2, 4, 5]);
+mat('wall', [0, 2, 12, 13]);
+mat('wallStripe', [0, 1, 19, 12]);
+mat('wain', [0, 1, 8, 9]);
+mat('wainTrim', [0, 2, 9, 10]);
+mat('wallTop', [0, 1, 1, 2]);
+mat('wallEdge', [0, 2, 3, 4]);
+mat('ceil', [0, 1, 2, 3]);
+mat('woodTop', [0, 3, 10, 11]);
+mat('woodFront', [0, 2, 9, 10]);
+mat('woodDark', [0, 1, 8, 9]);
+mat('cloth', [0, 3, 5, 6]);
+mat('clothShade', [0, 2, 4, 5]);
+mat('pillow', [0, 4, 6, 7]);
+mat('blanket', [0, 2, 14, 15]);
+mat('felt', [0, 2, 12, 13]);
+mat('brass', [0, 3, 11, 16]);
+mat('metal', [0, 3, 4, 5]);
+mat('metalHi', [0, 4, 5, 6]);
+mat('metalDark', [0, 1, 2, 3]);
+mat('leaf', [0, 2, 12, 13]);
+mat('pot', [0, 2, 9, 15]);
+mat('book1', [0, 2, 15, 16]);
+mat('book2', [0, 2, 13, 5]);
+mat('book3', [0, 1, 3, 4]);
+mat('book4', [0, 2, 14, 11]);
+mat('paper', [0, 3, 6, 7]);
+mat('porcelain', [0, 3, 5, 6]);
+mat('hole', [0, 0, 0, 0]);
+mat('skinDark', [0, 1, 9, 11]);
+mat('canvas', [0, 1, 19, 12]);
+mat('curtain', [0, 1, 14, 15]);
+mat('brick', [0, 1, 14, 15]);
+mat('fabric', [0, 2, 14, 15]);
+mat('skin', [0, 4, 11, 6]);
+mat('hair', [0, 1, 9, 10]);
+mat('coat', [0, 4, 16, 7]);
+mat('pants', [0, 1, 3, 4]);
+mat('pack', [0, 1, 8, 9]);
+mat('glass', [0, 3, 4, 5], 1.5);
+mat('shadeOff', [0, 3, 11, 6]);
+mat('shadeOn', [0, 16, 7, 7], 2.7);
+mat('ghost', [0, 3, 17, 18]);       // no glow: ghosts only show in light
+mat('ghostEdge', [0, 2, 3, 17]);
+mat('ghostHair', [0, 0, 1, 2]);
+mat('eye', [0, 0, 0, 1]);
+mat('eyeGlow', [0, 14, 15, 15], 1.8);
+mat('ember', [0, 14, 15, 16], 2.2);
+mat('key', [0, 11, 16, 7], 1.4);
+mat('spark', [0, 16, 7, 7], 2.6);
+
+function abgr(hex) { const n = parseInt(hex.slice(1), 16); return ((255 << 24) | ((n & 255) << 16) | (n & 0xff00) | ((n >> 16) & 255)) >>> 0; }
+const PAL32 = PAL.map(abgr);
+const OUT = new Uint32Array(MATS.length * 4);
+const EMIT = new Float32Array(MATS.length);
+MATS.forEach((m, i) => { for (let l = 0; l < 4; l++) OUT[i * 4 + l] = PAL32[m.ramp[l]]; EMIT[i] = m.emit; });
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v + 0.5) / 16);
+
+const canvas = document.getElementById('screen');
+const ctx = canvas.getContext('2d');
+let img = ctx.createImageData(VW, VH);
+let out = new Uint32Array(img.data.buffer);
+let fb = new Uint8Array(VW * VH);
+let depth = new Float32Array(VW * VH);
+function setRes(w, h) {
+  if (w === VW && h === VH) return;
+  VW = w; VH = h; canvas.width = w; canvas.height = h;
+  img = ctx.createImageData(w, h); out = new Uint32Array(img.data.buffer);
+  fb = new Uint8Array(w * h); depth = new Float32Array(w * h);
+}
+let camX = 0, camY = 0;
+
+function hash(n) { n = Math.imul(n ^ (n >>> 15), 2246822519); n = Math.imul(n ^ (n >>> 13), 3266489917); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; }
+
+// ================================================================ the house: four wings, joined by doors
+const AREAS = {}, DOORS = {}, ALL_LAMPS = [];
+let A = null; // the wing you are in
+const HIDE = { bed: 'bed', wardrobe: 'slats', table: 'cloth', desk: 'desk', billiard: 'under', tub: 'tub' };
+const FLAVOR = {
+  piano: 'The piano is out of tune. One key stays pressed down.',
+  clock: 'The clock stopped at 3:07.',
+  shelf: 'Rows of damp books. Nothing useful.',
+  armor: 'A suit of armor. Probably empty.',
+  bust: 'A marble bust. Its eyes seem to follow you.',
+  plant: 'This plant died a long time ago.',
+  fireplace: 'The embers are still warm. Who lit this?',
+  stove: 'Cold. Something smells sour.',
+  counter: 'Dusty plates, stacked high.',
+  globe: 'Someone circled a town in red ink.',
+  crate: 'Nailed shut.',
+  chair: 'A dusty chair.',
+  armchair: 'A sagging armchair. Still warm.',
+  sofa: 'The sofa is torn. Stuffing everywhere.',
+  stand: 'An umbrella stand. No umbrellas.',
+  chest: 'Locked tight.',
+  bench: 'A hard wooden bench.',
+  doll: "A porcelain doll. Wasn't it facing the other way?",
+};
+
+function isWallA(a, x, y) {
+  if (x < 0 || y < 0 || x >= a.w || y >= a.h) return true;
+  const c = a.map[y][x];
+  return c === '#' || c === 'W' || c === 'E' || c === 'D' || c === 'L';
+}
+const isWall = (x, y) => isWallA(A, x, y);
+const wallAtPx = (x, y) => isWallA(A, Math.floor(x / TS), Math.floor(y / TS));
+
+function area(id, name, w, h, build) {
+  const a = { id, name, w, h, pw: w * TS, ph: h * TS, map: [], rooms: [], objs: [], doors: [], items: [], spawns: [],
+    paint: new Map(), windows: [], ghosts: [], start: null };
+  for (let y = 0; y < h; y++) a.map.push(new Array(w).fill('#'));
+  const carve = (x, y, w, h, c) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) a.map[j][i] = c; };
+  build({
+    room(name, x, y, w, h, floor = '.') { a.rooms.push({ name, x, y, w, h }); carve(x, y, w, h, floor); },
+    open(x, y, w, h) { carve(x, y, w, h, '.'); },
+    rug(x, y, w, h) { carve(x, y, w, h, ','); },
+    win(...l) { for (const [x, y] of l) { a.map[y][x] = 'W'; a.windows.push([x, y]); } },
+    paint(...l) { for (const [x, y, v] of l) a.paint.set(x + ',' + y, v); },
+    add(type, x, y, w = 1, h = 1, label, text) { const o = { type, x, y, w, h, label: label || type, text, id: a.objs.length }; a.objs.push(o); return o; },
+    door(id, kind, tiles, to, arrive, extra) {
+      const d = Object.assign({ id, kind, tiles, to, arrive, area: id && a.id }, extra);
+      d.area = a.id;
+      const ch = { door: 'D', stairs: 'S', lock: 'L', front: 'E' }[kind];
+      for (const [x, y] of tiles) a.map[y][x] = ch;
+      a.doors.push(d); DOORS[id] = d;
+    },
+    ghost(x, y) { a.spawns.push([x, y]); },
+    item(kind, x, y) { a.items.push({ kind, x, y, taken: false }); },
+    start(x, y, dir) { a.start = { x, y, dir }; },
+  });
+  // finish: collision, lights, moonlight
+  a.solid = new Uint8Array(w * h); a.objGrid = new Int16Array(w * h).fill(-1);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (isWallA(a, x, y)) a.solid[y * w + x] = 1;
+  for (const o of a.objs) {
+    o.sortY = (o.y + o.h) * TS;
+    for (let j = o.y; j < o.y + o.h; j++) for (let i = o.x; i < o.x + o.w; i++) { a.solid[j * w + i] = 1; a.objGrid[j * w + i] = o.id; }
+  }
+  a.doorAt = new Map();
+  for (const d of a.doors) for (const [x, y] of d.tiles) a.doorAt.set(x + ',' + y, d);
+  a.floor = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!a.solid[y * w + x] && a.map[y][x] !== 'S') a.floor.push([x, y]);
+  a.lights = [];
+  const castA = (x, y, ang, max) => { const c = Math.cos(ang), s = Math.sin(ang); for (let d = 2; d < max; d += 1.5) if (isWallA(a, Math.floor((x + c * d) / TS), Math.floor((y + s * d) / TS))) return d; return max; };
+  for (const o of a.objs) {
+    if (o.type !== 'lamp' && o.type !== 'fireplace') continue;
+    if (o.type === 'lamp') { o.cx = o.x * TS + 8; o.cy = o.y * TS + 6; o.R = 62; o.safe = true; o.area = a; ALL_LAMPS.push(o); }
+    else { o.cx = o.x * TS + o.w * 8; o.cy = o.y * TS + 10; o.R = 46; o.safe = false; o.on = true; o.int = 0.55; }
+    o.rays = new Float32Array(NL);
+    for (let i = 0; i < NL; i++) o.rays[i] = castA(o.cx, o.cy, i / NL * Math.PI * 2 - Math.PI, o.R + 2);
+    a.lights.push(o);
+  }
+  a.moon = new Float32Array(a.pw * a.ph);
+  for (const [wx, wy] of a.windows) {
+    const x0 = wx * TS + 2, y0 = (wy + 1) * TS;
+    for (let dy = 0; dy < 58; dy++) for (let dx = 0; dx < 13; dx++) {
+      const X = Math.round(x0 + dx + dy * 0.45), Y = y0 + dy;
+      if (X < 0 || X >= a.pw || Y >= a.ph || isWallA(a, Math.floor(X / TS), Math.floor(Y / TS))) continue;
+      let v = 1.6 - dy / 58 * 0.8;
+      if (dx === 6 || (dy >= 24 && dy <= 26)) v -= 0.6;
+      if (dx === 0 || dx === 12) v -= 0.3;
+      const i = Y * a.pw + X; if (v > a.moon[i]) a.moon[i] = v;
+    }
+  }
+  AREAS[id] = a;
+  return a;
+}
+const NL = 240;
+const span = (x0, x1, y0, y1) => { const t = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) t.push([x, y]); return t; };
+
+// ---------------------------------------------------------------- Entrance Hall
+area('hall', 'Entrance Hall', 30, 22, b => {
+  b.room('Grand Hall', 1, 2, 28, 9);
+  b.room('Foyer', 10, 13, 10, 8, ':');
+  b.room('Cloakroom', 1, 13, 8, 8);
+  b.room('Sitting Room', 21, 13, 8, 8);
+  b.open(13, 11, 4, 2); b.open(9, 16, 1, 2); b.open(20, 16, 1, 2);
+  b.rug(13, 4, 4, 7); b.rug(14, 19, 2, 2); b.rug(3, 6, 6, 3); b.rug(21, 6, 6, 3); b.rug(22, 15, 6, 4);
+  b.win([4, 1], [8, 1], [21, 1], [25, 1]);
+  b.paint([11, 1, 0], [18, 1, 1], [4, 12, 2], [22, 12, 0], [11, 12, 1], [18, 12, 2]);
+  b.door('h_west', 'door', [[0, 7]], 'w_east', [1, 7, 'right']);
+  b.door('h_east', 'door', [[29, 7]], 'e_west', [28, 7, 'left']);
+  b.door('h_stairs', 'stairs', span(13, 16, 2, 3), 'u_stairs', [14, 4, 'down']);
+  b.door('front', 'front', [[14, 21], [15, 21]], null, null);
+  // Grand Hall
+  b.add('armor', 11, 2); b.add('armor', 18, 2); b.add('plant', 1, 2); b.add('plant', 28, 2);
+  b.add('lamp', 6, 2); b.add('lamp', 23, 2); b.add('clock', 1, 10);
+  b.add('table', 8, 9, 2, 1, 'console table'); b.add('table', 20, 9, 2, 1, 'console table');
+  b.add('bust', 3, 4); b.add('bust', 26, 4);
+  // Foyer
+  b.add('lamp', 11, 15).start = true;
+  b.add('wardrobe', 17, 13, 2, 1, 'coat closet'); b.add('stand', 10, 20); b.add('plant', 19, 20); b.add('bench', 11, 20, 2, 1);
+  // Cloakroom
+  b.add('wardrobe', 1, 13, 2, 1); b.add('wardrobe', 4, 13, 2, 1, 'coat cupboard'); b.add('lamp', 8, 13);
+  b.add('chest', 1, 20, 2, 1); b.add('bench', 5, 20, 2, 1);
+  // Sitting room
+  b.add('fireplace', 24, 13, 2, 1); b.add('armchair', 22, 15); b.add('armchair', 27, 15); b.add('table', 24, 16, 2, 1, 'tea table');
+  b.add('sofa', 23, 19, 3, 1); b.add('lamp', 28, 20); b.add('plant', 21, 13); b.add('clock', 28, 13);
+  b.ghost(26, 18);
+  b.start(12, 16, 'up');
+});
+
+// ---------------------------------------------------------------- West Wing
+area('west', 'West Wing', 60, 21, b => {
+  b.room('Scullery', 1, 2, 8, 5); b.room('Pantry', 10, 2, 7, 5); b.room('Kitchen', 18, 2, 15, 5, ':'); b.room('Dining Room', 34, 2, 25, 5);
+  b.room('West Hallway', 1, 9, 58, 3);
+  b.room('Wine Cellar', 1, 14, 14, 6, ':'); b.room('Laundry', 16, 14, 15, 6); b.room("Servants' Quarters", 32, 14, 27, 6);
+  b.open(4, 7, 2, 2); b.open(12, 7, 2, 2); b.open(24, 7, 2, 2); b.open(45, 7, 2, 2); b.open(17, 4, 1, 1); b.open(33, 4, 1, 1);
+  b.open(7, 12, 2, 2); b.open(22, 12, 2, 2); b.open(44, 12, 2, 2); b.open(31, 16, 1, 2);
+  b.rug(2, 10, 56, 1); b.rug(37, 2, 18, 4);
+  b.win([5, 1], [21, 1], [28, 1], [37, 1], [43, 1], [49, 1], [55, 1]);
+  b.paint([10, 8, 0], [20, 8, 1], [30, 8, 2], [40, 8, 0], [52, 8, 1], [3, 13, 2], [26, 13, 0], [36, 13, 1], [52, 13, 2]);
+  b.door('w_east', 'door', [[59, 10]], 'h_west', [58, 10, 'left']);
+  // Scullery
+  b.add('counter', 1, 2); b.add('counter', 2, 2); b.add('counter', 3, 2, 1, 1, 'sink', 'A cracked sink. The tap drips.');
+  b.add('wardrobe', 7, 2, 2, 1, 'broom cupboard'); b.add('lamp', 1, 6); b.add('crate', 8, 6);
+  // Pantry
+  b.add('shelf', 10, 2, 2, 1, 'shelves', 'Jars of something that used to be food.'); b.add('shelf', 14, 2, 2, 1, 'shelves', 'Jars of something that used to be food.');
+  b.add('crate', 16, 2); b.add('crate', 10, 6); b.add('crate', 16, 6);
+  // Kitchen
+  [18, 19, 20, 26, 27, 28].forEach(x => b.add('counter', x, 2)); b.add('stove', 22, 2, 2, 1); b.add('wardrobe', 30, 2, 2, 1, 'larder');
+  b.add('table', 22, 4, 4, 1, 'kitchen table'); b.add('lamp', 18, 6); b.add('crate', 32, 6);
+  // Dining room
+  b.add('table', 38, 3, 16, 2, 'dining table');
+  for (const x of [39, 42, 45, 48, 51]) { b.add('chair', x, 2); b.add('chair', x, 5); }
+  b.add('wardrobe', 34, 2, 2, 1, 'sideboard'); b.add('lamp', 36, 6); b.add('lamp', 57, 2); b.add('clock', 58, 6); b.add('plant', 56, 6);
+  // Hallway
+  b.add('clock', 1, 9); b.add('armor', 9, 9); b.add('bust', 27, 9); b.add('lamp', 30, 9); b.add('armor', 37, 9); b.add('bench', 48, 9, 2, 1); b.add('plant', 56, 9);
+  // Wine cellar: no lamp, no window
+  for (const x of [1, 3, 10, 12]) b.add('shelf', x, 14, 2, 1, 'wine rack', 'Dusty bottles. Most are empty.');
+  b.add('crate', 1, 19); b.add('crate', 2, 19); b.add('crate', 14, 14); b.add('table', 4, 17, 3, 1, 'tasting table');
+  b.item('brass', 12, 18);
+  // Laundry
+  b.add('lamp', 16, 14); b.add('table', 18, 16, 3, 1, 'folding table'); b.add('wardrobe', 28, 14, 2, 1, 'linen cupboard'); b.add('crate', 16, 19); b.add('bench', 25, 19, 2, 1);
+  // Servants' quarters
+  for (const x of [34, 37, 40, 48, 51, 54]) b.add('bed', x, 14, 2, 3, 'cot');
+  b.add('wardrobe', 56, 14, 2, 1); b.add('lamp', 58, 19); b.add('table', 44, 17, 2, 1, 'card table'); b.add('chest', 34, 19, 2, 1);
+  b.ghost(46, 3); b.ghost(46, 17); b.ghost(6, 16);
+});
+
+// ---------------------------------------------------------------- East Wing
+area('east', 'East Wing', 60, 21, b => {
+  b.room('Library', 1, 2, 20, 5); b.room('Gallery', 22, 2, 22, 5); b.room('Conservatory', 45, 2, 14, 5, ':');
+  b.room('East Hallway', 1, 9, 58, 3);
+  b.room('Music Room', 1, 14, 17, 6); b.room('Billiard Room', 19, 14, 20, 6); b.room('Parlor', 40, 14, 19, 6);
+  b.open(8, 7, 2, 2); b.open(32, 7, 2, 2); b.open(51, 7, 2, 2); b.open(21, 4, 1, 1); b.open(44, 4, 1, 1);
+  b.open(9, 12, 2, 2); b.open(28, 12, 2, 2); b.open(48, 12, 2, 2); b.open(18, 16, 1, 2);
+  b.rug(2, 10, 56, 1); b.rug(23, 5, 20, 1); b.rug(47, 16, 8, 3); b.rug(22, 15, 14, 4);
+  b.win([10, 1], [12, 1], [25, 1], [30, 1], [36, 1], [41, 1], [46, 1], [48, 1], [50, 1], [52, 1], [54, 1], [56, 1]);
+  b.paint([23, 1, 0], [28, 1, 1], [33, 1, 2], [34, 1, 0], [39, 1, 1], [5, 8, 2], [15, 8, 0], [24, 8, 1], [40, 8, 2], [56, 8, 0], [4, 13, 1], [24, 13, 2], [44, 13, 0]);
+  b.door('e_west', 'door', [[0, 10]], 'h_east', [1, 10, 'right']);
+  // Library
+  for (const x of [1, 3, 5, 14, 16, 18]) b.add('shelf', x, 2, 2, 1);
+  b.add('shelf', 2, 4, 3, 1); b.add('shelf', 15, 4, 3, 1);
+  b.add('table', 9, 4, 3, 1, 'reading table'); b.add('lamp', 20, 6); b.add('armchair', 12, 6); b.add('globe', 1, 6);
+  // Gallery
+  b.add('lamp', 22, 2); b.add('bust', 26, 3); b.add('bust', 35, 3); b.add('wardrobe', 38, 2, 2, 1, 'display cabinet');
+  b.add('bench', 28, 6, 2, 1); b.add('bench', 36, 6, 2, 1); b.add('lamp', 43, 6);
+  // Conservatory: moonlight only
+  for (const [x, y] of [[46, 3], [48, 3], [50, 3], [54, 3], [56, 3], [58, 3], [47, 5], [56, 5], [58, 4]]) b.add('plant', x, y);
+  b.add('table', 52, 4, 2, 1, 'potting table'); b.add('bench', 49, 6, 2, 1);
+  b.item('battery', 57, 6);
+  // Hallway
+  b.add('bench', 4, 9, 2, 1); b.add('armor', 12, 9); b.add('lamp', 20, 9); b.add('bust', 30, 9); b.add('plant', 38, 9); b.add('armor', 46, 9); b.add('clock', 58, 9);
+  // Music room
+  b.add('piano', 3, 14, 3, 1); b.add('chair', 4, 15); b.add('wardrobe', 14, 14, 2, 1, 'instrument cabinet'); b.add('lamp', 1, 19); b.add('bust', 16, 19); b.add('chest', 7, 19, 2, 1);
+  // Billiard room
+  b.add('billiard', 25, 16, 6, 2, 'billiard table'); b.add('lamp', 19, 14); b.add('lamp', 38, 19); b.add('armchair', 20, 19); b.add('armchair', 22, 19);
+  b.add('clock', 37, 14); b.add('shelf', 33, 14, 2, 1, 'cue rack', 'Billiard cues. One is snapped in half.');
+  // Parlor
+  b.add('fireplace', 52, 14, 2, 1); b.add('sofa', 51, 18, 4, 1); b.add('armchair', 49, 16); b.add('armchair', 56, 16); b.add('lamp', 40, 19);
+  b.add('table', 44, 17, 2, 1, 'card table'); b.add('wardrobe', 57, 14, 2, 1, 'tall cabinet'); b.add('clock', 40, 14);
+  b.ghost(10, 5); b.ghost(30, 15); b.ghost(50, 4);
+});
+
+// ---------------------------------------------------------------- Upstairs
+area('up', 'Upstairs', 50, 21, b => {
+  b.room('Master Bedroom', 1, 2, 16, 5); b.room('Nursery', 18, 2, 13, 5); b.room('Study', 32, 2, 17, 5);
+  b.room('Upper Corridor', 1, 9, 48, 3);
+  b.room('Guest Room', 1, 14, 14, 6); b.room('Landing', 16, 14, 18, 6); b.room('Bathroom', 35, 14, 14, 6, ':');
+  b.open(8, 7, 2, 2); b.open(24, 7, 2, 2); b.open(17, 4, 1, 1); b.open(39, 7, 2, 1);
+  b.open(7, 12, 2, 2); b.open(23, 12, 4, 2); b.open(41, 12, 2, 2);
+  b.rug(2, 10, 46, 1); b.rug(3, 5, 8, 2); b.rug(20, 15, 10, 2); b.rug(34, 4, 6, 2);
+  b.door('lock', 'lock', [[39, 8], [40, 8]], null, null, { need: 'brass' });
+  b.door('u_stairs', 'stairs', span(23, 26, 18, 19), 'h_stairs', [24, 16, 'up']);
+  b.win([4, 1], [12, 1], [21, 1], [27, 1], [35, 1], [45, 1]);
+  b.paint([3, 8, 0], [14, 8, 1], [20, 8, 2], [30, 8, 0], [35, 8, 1], [46, 8, 2], [4, 13, 0], [19, 13, 1], [30, 13, 2], [38, 13, 0]);
+  // Master bedroom
+  b.add('bed', 5, 2, 3, 3, 'four-poster bed'); b.add('lamp', 4, 2); b.add('wardrobe', 13, 2, 2, 1); b.add('chest', 1, 6, 2, 1); b.add('plant', 16, 6);
+  // Nursery
+  b.add('bed', 19, 2, 2, 2, 'crib'); b.add('wardrobe', 28, 2, 2, 1, 'toy cupboard'); b.add('doll', 26, 3); b.add('chest', 29, 6, 2, 1, 'toy chest', 'Toys, neatly put away. By whom?');
+  b.add('lamp', 21, 6); b.add('chair', 22, 4, 1, 1, 'rocking chair', 'A rocking chair. It is still rocking.');
+  // Study (locked)
+  b.add('shelf', 32, 2, 2, 1); b.add('shelf', 41, 2, 2, 1); b.add('shelf', 47, 2, 2, 1); b.add('desk', 37, 3, 2, 1); b.add('lamp', 36, 3);
+  b.add('globe', 32, 6); b.add('armchair', 44, 4); b.add('crate', 48, 6);
+  b.item('front', 46, 5);
+  // Corridor
+  b.add('clock', 1, 9); b.add('bust', 4, 9); b.add('lamp', 12, 9); b.add('bench', 28, 9, 2, 1); b.add('armor', 34, 9); b.add('plant', 48, 9); b.add('lamp', 44, 11);
+  // Guest room
+  b.add('bed', 2, 14, 2, 3, 'guest bed'); b.add('lamp', 4, 14); b.add('wardrobe', 11, 14, 2, 1); b.add('chest', 1, 19, 2, 1); b.add('table', 9, 18, 2, 1, 'writing table');
+  // Landing
+  b.add('plant', 16, 14); b.add('plant', 33, 14); b.add('lamp', 20, 19); b.add('clock', 33, 19); b.add('armchair', 29, 17);
+  // Bathroom
+  b.add('tub', 44, 15, 3, 2, 'bathtub'); b.add('counter', 35, 14, 1, 1, 'sink', 'A cracked mirror. Something moved behind you.');
+  b.add('wardrobe', 47, 14, 2, 1, 'linen closet'); b.add('lamp', 36, 19);
+  b.ghost(25, 4); b.ghost(42, 10); b.ghost(40, 17);
+});
+
+// ================================================================ tiles
+function pat(fn) { const p = new Uint8Array(256); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) p[y * 16 + x] = fn(x, y); return p; }
+function facePix(x, y) {
+  if (y < 2) return y === 0 ? M.woodDark : M.wainTrim;
+  if (y < 10) { if ((x & 3) === 1) return M.wallStripe; if ((x & 3) === 3 && (y & 3) === 0) return M.wallStripe; return M.wall; }
+  if (y === 10) return M.wainTrim;
+  if (y < 15) return (x & 7) === 0 ? M.woodDark : M.wain;
+  return M.woodDark;
+}
+function doorPix(x, y, lock) {
+  if (x < 2 || x > 13) return facePix(x, y);
+  if (x === 2 || x === 13 || y === 0) return M.k;
+  if (y === 1) return M.woodTop;
+  if ((x === 5 || x === 10) && y > 3 && y < 14) return M.woodDark;
+  if ((y === 4 || y === 13) && x > 4 && x < 11) return M.woodDark;
+  if (lock && x === 11 && y >= 7 && y <= 10) return y === 9 ? M.k : M.brass;
+  if (x === 11 && y === 9) return M.brass;
+  return M.woodFront;
+}
+const PAT = {
+  wood: [0, 1, 2, 3].map(v => pat((x, y) => {
+    const row = y >> 2;
+    if ((y & 3) === 3) return M.floorSeam;
+    if (x === ((row * 6 + v * 5) & 15)) return M.floorSeam;
+    if ((x * 7 + y * 13 + v * 5) % 29 === 0) return M.floorHi;
+    return M.floor;
+  })),
+  check: pat((x, y) => (((x >> 3) + (y >> 3)) & 1) ? M.tileA : M.tileB),
+  rug: pat((x, y) => (((x + y) & 7) === 0 || ((x - y + 16) & 7) === 0) ? M.rugDark : M.rug),
+  face: pat(facePix),
+  window: pat((x, y) => {
+    if (x >= 2 && x <= 13 && y >= 1 && y <= 11) {
+      if (x === 2 || x === 13 || y === 1 || y === 11) return M.k;
+      if (x === 7 || x === 8 || y === 6) return M.woodDark;
+      return M.glass;
+    }
+    if (y === 12 && x >= 1 && x <= 14) return M.woodTop;
+    if ((x <= 1 || x >= 14) && y >= 1 && y <= 13 && (x + y) % 5 !== 0) return M.curtain;
+    return facePix(x, y);
+  }),
+  paint: [0, 1, 2].map(v => pat((x, y) => {
+    if (x < 3 || x > 12 || y < 2 || y > 10) return facePix(x, y);
+    if (x === 3 || x === 12 || y === 2 || y === 10) return M.brass;
+    if (v === 2) return y < 6 ? M.canvas : (y < 8 + ((x * 3) % 2) ? M.leaf : M.woodDark);
+    const hx = Math.abs(x - 7.5);
+    if (y >= 4 && y <= 7 && hx <= 2) return (y === 5 && (x === 6 || x === 9)) ? M.k : M.skinDark;
+    if (y >= 8 && hx <= 3.5) return v ? M.blanket : M.woodDark;
+    return M.canvas;
+  })),
+  top: pat(() => M.wallTop),
+  doorFace: pat((x, y) => doorPix(x, y, false)),
+  lockFace: pat((x, y) => doorPix(x, y, true)),
+  doorTop: pat((x, y) => {
+    if (x === 0 || x === 15 || y === 0 || y === 15) return M.k;
+    if (x === 7 || x === 8) return M.woodDark;
+    if (y === 8 && (x === 5 || x === 10)) return M.brass;
+    return M.woodFront;
+  }),
+  front: pat((x, y) => {
+    if (y < 2) return M.woodDark;
+    if (x === 0 || x === 15) return M.k;
+    if ((x === 3 || x === 12) && y > 3 && y < 14) return M.woodDark;
+    return M.woodFront;
+  }),
+  stairs: pat((x, y) => { const r = y & 3; return r === 0 ? M.woodTop : r === 3 ? M.woodDark : M.woodFront; }),
+};
+
+// ================================================================ drawing primitives (world coordinates)
+function rect(x, y, w, h, m) {
+  const x0 = Math.max(x - camX, 0), y0 = Math.max(y - camY, 0), x1 = Math.min(x - camX + w, VW), y1 = Math.min(y - camY + h, VH);
+  for (let j = y0; j < y1; j++) { const r = j * VW; for (let i = x0; i < x1; i++) fb[r + i] = m; }
+}
+function px(x, y, m) { x -= camX; y -= camY; if (x >= 0 && y >= 0 && x < VW && y < VH) fb[y * VW + x] = m; }
+function box(x, y, w, h, fill) { rect(x, y, w, h, M.k); rect(x + 1, y + 1, w - 2, h - 2, fill); }
+function blit(p, ox, oy) {
+  const sx = ox - camX, sy = oy - camY;
+  for (let j = 0; j < 16; j++) {
+    const y = sy + j; if (y < 0 || y >= VH) continue;
+    const r = y * VW;
+    for (let i = 0; i < 16; i++) { const x = sx + i; if (x >= 0 && x < VW) fb[r + x] = p[j * 16 + i]; }
+  }
+}
+function sprite(s, wx, wy, flip = false, dither = 0, phase = 0) {
+  const sx = Math.round(wx) - camX, sy = Math.round(wy) - camY;
+  for (let j = 0; j < s.h; j++) {
+    const y = sy + j; if (y < 0 || y >= VH) continue;
+    for (let i = 0; i < s.w; i++) {
+      const v = s.d[j * s.w + (flip ? s.w - 1 - i : i)]; if (v === 255) continue;
+      const x = sx + i; if (x < 0 || x >= VW) continue;
+      if (dither === 1 && ((x + y + phase) & 1)) continue;
+      fb[y * VW + x] = v;
+    }
+  }
+}
+function spriteScaled(s, cx, cy, k, rows) {
+  rows = rows || s.h;
+  const sx = Math.round(cx - s.w * k / 2), sy = Math.round(cy - rows * k / 2);
+  for (let j = 0; j < rows * k; j++) {
+    const y = sy + j; if (y < 0 || y >= VH) continue;
+    for (let i = 0; i < s.w * k; i++) {
+      const v = s.d[((j / k) | 0) * s.w + ((i / k) | 0)]; if (v === 255) continue;
+      const x = sx + i; if (x >= 0 && x < VW) fb[y * VW + x] = v;
+    }
+  }
+}
+
+// ================================================================ sprites
+function spr(rows, cmap) {
+  const w = 16, h = rows.length, d = new Uint8Array(w * h).fill(255);
+  rows.forEach((r, y) => { r = r.padEnd(16, '.').slice(0, 16); for (let x = 0; x < 16; x++) { const c = r[x]; if (c !== '.') d[y * w + x] = M[cmap[c]]; } });
+  return { w, h, d };
+}
+const PMAP = { k: 'k', h: 'hair', s: 'skin', c: 'coat', b: 'pants', p: 'pack' };
+const BODY = {
+  down: ['................', '.....kkkkkk.....', '....khhhhhhk....', '...khhhhhhhhk...', '...khhhhhhhhk...',
+    '...khsssssshk...', '...kskssssksk...', '...kssssssssk...', '....kssssssk....', '...kkcccccckk...',
+    '..ksccccccccsk..', '..ksccccccccsk..', '....kbbbbbbk....'],
+  up: ['................', '.....kkkkkk.....', '....khhhhhhk....', '...khhhhhhhhk...', '...khhhhhhhhk...',
+    '...khhhhhhhhk...', '...khhhhhhhhk...', '...kshhhhhhsk...', '....khhhhhhk....', '...kkcccccckk...',
+    '..kscppppppcsk..', '..kscppppppcsk..', '....kbbbbbbk....'],
+  side: ['................', '....kkkkkk......', '...khhhhhhk.....', '..khhhhhhhhk....', '..khhhhhhhhhk...',
+    '..khhhhhsssk....', '..khhhhssksk....', '..khhhsssssk....', '...kkssssk......', '....kcccck......',
+    '...kpccccck.....', '...kpcccsck.....', '....kbbbbk......'],
+};
+const LEGS = {
+  stand: ['....kbk..kbk....', '....kbk..kbk....', '....kkk..kkk....'],
+  a: ['....kbk..kbk....', '....kkk..kbk....', '.........kkk....'],
+  b: ['....kbk..kbk....', '....kbk..kkk....', '....kkk.........'],
+  sStand: ['.....kbbk.......', '.....kbbk.......', '.....kkkkk......'],
+  sWalk: ['....kbkkbk......', '...kbk..kbk.....', '...kk....kk.....'],
+};
+const PSPR = {};
+for (const dir of ['down', 'up']) PSPR[dir] = [spr(BODY[dir].concat(LEGS.stand), PMAP), spr(BODY[dir].concat(LEGS.a), PMAP), spr(BODY[dir].concat(LEGS.b), PMAP)];
+PSPR.side = [spr(BODY.side.concat(LEGS.sStand), PMAP), spr(BODY.side.concat(LEGS.sWalk), PMAP), spr(BODY.side.concat(LEGS.sStand), PMAP)];
+
+// The ghost: a tall pale figure, long black hair over the face, arms out.
+const GBODY = ['......hhhh......', '.....hhhhhh.....', '....hhhhhhhh....', '....hhhgghhh....', '....hhgeeghh....',
+  '....hhgmmghh....', '....hhgmmghh....', '...hhhhggghhh...', '...hhdgggggdhh..', '..ghhdgggggdhhg.',
+  '.gghhdgggggdhhgg', 'gg.hhdgggggdh.gg', 'g...hdgggggdh..g', '....hdgggggdh...', '....dgggggggd...',
+  '....dgggggggd...', '...dgggggggggd..', '...dgggggggggd..', '...dgggggggggd..', '..dggggggggggd..'];
+const GTAIL = [['..dgdggdggdggd..', '..d.dg.dg.dg.d..', '....d..d..d.....', '................'],
+  ['..dggdggdggdgd..', '...dg.dg.dg.dg..', '...d...d...d....', '................']];
+const GMAP = { g: 'ghost', d: 'ghostEdge', h: 'ghostHair', e: 'eye', m: 'k' };
+const GMAPE = Object.assign({}, GMAP, { e: 'eyeGlow' });
+const GSPR = [[spr(GBODY.concat(GTAIL[0]), GMAP), spr(GBODY.concat(GTAIL[1]), GMAP)],
+  [spr(GBODY.concat(GTAIL[0]), GMAPE), spr(GBODY.concat(GTAIL[1]), GMAPE)]];
+
+// a floor lamp, for the first-person view
+function lampSprite(on) {
+  const rows = [];
+  for (let i = 0; i < 10; i++) {
+    const w = 6 + Math.round(i * 0.67), l = 8 - Math.ceil(w / 2);
+    rows.push('.'.repeat(l - 1) + 'k' + 's'.repeat(w) + 'k');
+  }
+  for (let i = 0; i < 19; i++) rows.push('.......pp.......');
+  rows.push('.....kkkkkk.....', '.....bbbbbb.....', '................');
+  return spr(rows, { k: 'k', s: on ? 'shadeOn' : 'shadeOff', p: 'metalDark', b: 'metal' });
+}
+const LAMP_SPR = [lampSprite(false), lampSprite(true)];
+
+// ================================================================ furniture art (top-down)
+const DRAW = {
+  bed(o, ox, oy) {
+    const fw = o.w * TS, fh = o.h * TS;
+    if (o.w >= 3) { rect(ox, oy - 18, 3, fh + 14, M.woodDark); rect(ox + fw - 3, oy - 18, 3, fh + 14, M.woodDark); }
+    box(ox, oy - 10, fw, 14, M.woodFront); rect(ox + 1, oy - 9, fw - 2, 2, M.woodTop);
+    box(ox + 1, oy + 2, fw - 2, fh - 6, M.cloth);
+    if (o.w >= 3) { box(ox + 4, oy + 4, (fw >> 1) - 5, 9, M.pillow); box(ox + (fw >> 1) + 1, oy + 4, (fw >> 1) - 5, 9, M.pillow); }
+    else box(ox + 5, oy + 4, fw - 10, 9, M.pillow);
+    box(ox + 1, oy + 15, fw - 2, fh - 21, M.blanket); rect(ox + 2, oy + 16, fw - 4, 2, M.cloth);
+    for (let y = oy + 23; y < oy + fh - 9; y += 6) rect(ox + 2, y, fw - 4, 1, M.rugDark);
+    box(ox, oy + fh - 8, fw, 8, M.woodFront); rect(ox + 1, oy + fh - 7, fw - 2, 1, M.woodTop);
+  },
+  wardrobe(o, ox, oy) {
+    const fw = o.w * TS, H = 34, top = oy + 16 - H;
+    box(ox + 1, top, fw - 2, H - 1, M.woodFront);
+    box(ox, top - 4, fw, 6, M.woodTop);
+    const half = (fw - 2) / 2;
+    for (let d = 0; d < 2; d++) {
+      const dx = ox + 1 + d * half;
+      rect(dx + 2, top + 3, half - 4, 1, M.woodDark);
+      for (let y = top + 6; y < oy + 10; y += 3) rect(dx + 3, y, half - 6, 1, M.woodDark);
+    }
+    rect(ox + fw / 2, top + 1, 1, H - 3, M.k);
+    px(ox + fw / 2 - 2, top + 16, M.brass); px(ox + fw / 2 + 2, top + 16, M.brass);
+    rect(ox, oy + 16, fw, 1, M.shadow);
+  },
+  table(o, ox, oy) {
+    const fw = o.w * TS, fh = o.h * TS;
+    box(ox, oy - 3, fw, fh - 2, M.cloth);
+    rect(ox + 2, oy - 1, fw - 4, 1, M.clothShade);
+    box(ox, oy + fh - 6, fw, 8, M.clothShade);
+    for (let x = ox + 1; x < ox + fw - 1; x += 4) { px(x + 1, oy + fh + 1, M.k); px(x + 2, oy + fh + 1, M.k); }
+    if (fw >= 64) {
+      for (let cx = ox + 20; cx < ox + fw - 12; cx += 40) { rect(cx - 1, oy + 4, 3, 2, M.brass); rect(cx, oy - 2, 1, 6, M.paper); }
+      for (let cx = ox + 10; cx < ox + fw - 6; cx += 24) box(cx - 3, oy + 9, 7, 5, M.pillow);
+    } else {
+      box(ox + (fw >> 1) - 3, oy - 1, 6, 7, M.pot); rect(ox + (fw >> 1) - 1, oy - 5, 2, 4, M.leaf);
+    }
+  },
+  billiard(o, ox, oy) {
+    const fw = o.w * TS, fh = o.h * TS;
+    box(ox, oy - 3, fw, fh, M.woodFront); box(ox + 3, oy, fw - 6, fh - 7, M.felt);
+    for (const [x, y] of [[3, 0], [fw - 5, 0], [(fw >> 1) - 1, 0], [3, fh - 9], [fw - 5, fh - 9], [(fw >> 1) - 1, fh - 9]]) rect(ox + x, oy + y, 2, 2, M.k);
+    px(ox + 20, oy + 10, M.paper); px(ox + 60, oy + 8, M.book1); px(ox + 62, oy + 12, M.book2); px(ox + 58, oy + 14, M.book4);
+    rect(ox + 22, oy + 11, 30, 1, M.woodTop);
+    rect(ox + 4, oy + fh - 3, 3, 4, M.k); rect(ox + fw - 7, oy + fh - 3, 3, 4, M.k);
+  },
+  tub(o, ox, oy) {
+    const fw = o.w * TS, fh = o.h * TS;
+    box(ox + 1, oy - 2, fw - 2, fh - 2, M.metalHi); box(ox + 4, oy + 1, fw - 8, fh - 9, M.metalDark);
+    rect(ox + 6, oy + 3, fw - 14, 1, M.metal);
+    rect(ox + fw - 9, oy - 6, 3, 5, M.brass);
+    rect(ox + 3, oy + fh - 4, 3, 3, M.brass); rect(ox + fw - 6, oy + fh - 4, 3, 3, M.brass);
+  },
+  desk(o, ox, oy) {
+    const fw = o.w * TS;
+    box(ox, oy - 6, fw, 8, M.woodTop);
+    box(ox, oy + 1, fw, 15, M.woodFront);
+    rect(ox + 11, oy + 3, 10, 13, M.hole);
+    for (const dx of [2, 22]) { rect(ox + dx, oy + 6, 8, 1, M.woodDark); px(ox + dx + 4, oy + 4, M.brass); px(ox + dx + 4, oy + 9, M.brass); }
+    rect(ox + 4, oy - 5, 7, 4, M.paper); rect(ox + 6, oy - 4, 4, 1, M.book3);
+  },
+  shelf(o, ox, oy) {
+    const fw = o.w * TS, H = 34, top = oy + 16 - H;
+    box(ox, top, fw, H, M.woodDark);
+    const books = [M.book1, M.book2, M.book3, M.book4];
+    for (let r = 0; r < 3; r++) {
+      const y0 = top + 3 + r * 10;
+      let x = ox + 2, n = o.x * 31 + o.y * 7 + r * 13;
+      while (x < ox + fw - 3) {
+        const w = 2 + (hash(n) * 2 | 0), h = 6 + (hash(n + 1) * 3 | 0);
+        if (hash(n + 2) > 0.12) rect(x, y0 + 8 - h, w, h, books[hash(n + 3) * 4 | 0]);
+        x += w + (hash(n + 4) > 0.8 ? 1 : 0); n += 5;
+      }
+      rect(ox + 1, y0 + 8, fw - 2, 2, M.woodFront);
+    }
+  },
+  lamp(o, ox, oy) {
+    const cx = ox + 7;
+    rect(cx - 3, oy + 12, 8, 3, M.k); rect(cx - 2, oy + 12, 6, 2, M.metal);
+    rect(cx, oy - 8, 2, 21, M.metalDark);
+    const lit = o.on && o.int > 0.6;
+    for (let i = 0; i < 10; i++) {
+      const w = 6 + Math.round(i * 0.8), y = oy - 18 + i;
+      rect(cx + 1 - (w >> 1) - 1, y, w + 2, 1, M.k);
+      rect(cx + 1 - (w >> 1), y, w, 1, lit ? M.shadeOn : M.shadeOff);
+    }
+    rect(cx - 5, oy - 9, 12, 1, M.k);
+  },
+  clock(o, ox, oy) {
+    box(ox + 3, oy - 22, 10, 37, M.woodFront); box(ox + 2, oy - 25, 12, 4, M.woodTop);
+    box(ox + 4, oy - 19, 8, 8, M.paper); px(ox + 7, oy - 16, M.k); px(ox + 7, oy - 15, M.k); px(ox + 8, oy - 15, M.k);
+    rect(ox + 5, oy - 8, 6, 17, M.hole);
+    rect(ox + 7, oy - 8, 1, 10, M.brass); rect(ox + 6, oy + 2, 3, 3, M.brass);
+  },
+  piano(o, ox, oy) {
+    const fw = o.w * TS, top = oy - 10;
+    box(ox, top, fw, 26, M.woodDark); rect(ox + 1, top + 1, fw - 2, 2, M.woodFront);
+    box(ox + (fw >> 1) - 6, top + 4, 12, 7, M.paper); rect(ox + (fw >> 1) - 4, top + 6, 8, 1, M.book3); rect(ox + (fw >> 1) - 4, top + 8, 8, 1, M.book3);
+    rect(ox + 2, oy + 3, fw - 4, 5, M.pillow);
+    for (let x = ox + 3; x < ox + fw - 3; x += 3) if ((x / 3 | 0) % 7 !== 2) rect(x, oy + 3, 1, 3, M.k);
+    rect(ox + 2, oy + 8, fw - 4, 1, M.k); rect(ox + 3, oy + 9, 2, 6, M.woodDark); rect(ox + fw - 5, oy + 9, 2, 6, M.woodDark);
+  },
+  chair(o, ox, oy) {
+    box(ox + 3, oy - 7, 10, 9, M.woodFront); rect(ox + 5, oy - 5, 6, 1, M.woodDark);
+    box(ox + 2, oy + 1, 12, 8, M.fabric);
+    rect(ox + 3, oy + 9, 2, 5, M.k); rect(ox + 11, oy + 9, 2, 5, M.k);
+  },
+  armchair(o, ox, oy) {
+    box(ox + 1, oy - 8, 14, 14, M.fabric); box(ox, oy - 1, 4, 13, M.fabric); box(ox + 12, oy - 1, 4, 13, M.fabric);
+    box(ox + 3, oy + 3, 10, 9, M.blanket); rect(ox + 1, oy + 12, 2, 3, M.k); rect(ox + 13, oy + 12, 2, 3, M.k);
+  },
+  sofa(o, ox, oy) {
+    const fw = o.w * TS;
+    box(ox + 1, oy - 8, fw - 2, 12, M.fabric); box(ox, oy - 1, 5, 14, M.fabric); box(ox + fw - 5, oy - 1, 5, 14, M.fabric);
+    box(ox + 4, oy + 3, fw - 8, 10, M.blanket); rect(ox + (fw >> 1), oy + 3, 1, 9, M.k);
+    rect(ox + 14, oy + 5, 3, 2, M.cloth);
+  },
+  plant(o, ox, oy) {
+    box(ox + 4, oy + 5, 8, 10, M.pot); rect(ox + 5, oy + 6, 6, 1, M.rugDark);
+    for (const [x, y, w, h] of [[2, -6, 4, 3], [9, -8, 4, 3], [5, -12, 3, 5], [1, -1, 4, 2], [11, -2, 4, 2], [7, -3, 2, 7]]) rect(ox + x, oy + y + 4, w, h, M.leaf);
+  },
+  armor(o, ox, oy) {
+    box(ox + 2, oy + 9, 12, 6, M.woodDark);
+    rect(ox + 5, oy + 1, 2, 9, M.metal); rect(ox + 9, oy + 1, 2, 9, M.metal);
+    box(ox + 3, oy - 10, 10, 12, M.metalHi); rect(ox + 7, oy - 9, 1, 10, M.metal);
+    box(ox + 4, oy - 19, 8, 10, M.metal); rect(ox + 5, oy - 15, 6, 1, M.hole); rect(ox + 7, oy - 21, 2, 3, M.blanket);
+    rect(ox + 13, oy - 16, 1, 30, M.metalDark); rect(ox + 12, oy - 18, 3, 3, M.metalHi);
+  },
+  bust(o, ox, oy) {
+    box(ox + 3, oy - 2, 10, 17, M.tileA); rect(ox + 4, oy - 1, 8, 2, M.cloth);
+    box(ox + 4, oy - 10, 8, 9, M.tileA); box(ox + 5, oy - 15, 6, 7, M.cloth);
+    px(ox + 6, oy - 12, M.k); px(ox + 9, oy - 12, M.k);
+  },
+  doll(o, ox, oy) {
+    box(ox + 4, oy + 3, 8, 9, M.blanket); rect(ox + 5, oy + 12, 2, 3, M.porcelain); rect(ox + 9, oy + 12, 2, 3, M.porcelain);
+    box(ox + 5, oy - 3, 6, 7, M.porcelain); rect(ox + 5, oy - 4, 6, 2, M.hair); px(ox + 6, oy, M.k); px(ox + 9, oy, M.k);
+  },
+  bench(o, ox, oy) {
+    const fw = o.w * TS;
+    box(ox + 1, oy + 2, fw - 2, 7, M.woodTop); rect(ox + 2, oy + 8, fw - 4, 2, M.woodFront);
+    rect(ox + 3, oy + 10, 2, 5, M.k); rect(ox + fw - 5, oy + 10, 2, 5, M.k);
+  },
+  globe(o, ox, oy) {
+    box(ox + 4, oy + 11, 8, 4, M.woodFront); rect(ox + 7, oy + 4, 2, 8, M.brass);
+    box(ox + 2, oy - 8, 12, 12, M.book2); rect(ox + 4, oy - 5, 4, 3, M.leaf); rect(ox + 8, oy - 1, 3, 2, M.leaf);
+    px(ox + 9, oy - 4, M.book1); rect(ox + 1, oy - 3, 1, 4, M.brass);
+  },
+  crate(o, ox, oy) {
+    box(ox + 1, oy - 2, 14, 16, M.woodFront); rect(ox + 2, oy - 1, 12, 3, M.woodTop);
+    rect(ox + 2, oy + 6, 12, 1, M.woodDark); for (let i = 0; i < 10; i++) px(ox + 3 + i, oy + 3 + i, M.woodDark);
+  },
+  chest(o, ox, oy) {
+    const fw = o.w * TS;
+    box(ox + 1, oy - 2, fw - 2, 7, M.woodTop); box(ox + 1, oy + 4, fw - 2, 11, M.woodFront);
+    rect(ox + 6, oy - 1, 2, 15, M.brass); rect(ox + fw - 8, oy - 1, 2, 15, M.brass); box(ox + (fw >> 1) - 2, oy + 4, 4, 5, M.brass);
+  },
+  counter(o, ox, oy) {
+    box(ox, oy - 4, 16, 7, M.tileA); box(ox, oy + 2, 16, 14, M.woodFront);
+    rect(ox + 8, oy + 3, 1, 12, M.k); px(ox + 6, oy + 8, M.brass); px(ox + 10, oy + 8, M.brass);
+    if (o.label === 'sink') { box(ox + 3, oy - 3, 10, 5, M.metalDark); rect(ox + 7, oy - 7, 2, 4, M.metalHi); }
+    else if (o.x % 3 === 0) { box(ox + 3, oy - 7, 10, 4, M.pillow); rect(ox + 4, oy - 5, 8, 1, M.cloth); }
+  },
+  stove(o, ox, oy) {
+    box(ox, oy - 4, 32, 8, M.metalDark);
+    for (const dx of [4, 12, 20]) { box(ox + dx, oy - 3, 7, 5, M.k); px(ox + dx + 3, oy - 1, M.metal); }
+    box(ox, oy + 3, 32, 13, M.metal); box(ox + 4, oy + 5, 24, 8, M.metalDark); rect(ox + 6, oy + 4, 20, 1, M.metalHi);
+    rect(ox + 26, oy - 22, 4, 18, M.metalDark);
+  },
+  fireplace(o, ox, oy) {
+    const fw = o.w * TS;
+    rect(ox - 3, oy - 22, fw + 6, 4, M.woodTop); rect(ox - 3, oy - 19, fw + 6, 1, M.k);
+    box(ox - 2, oy - 18, fw + 4, 34, M.brick);
+    for (let y = oy - 15; y < oy + 15; y += 4) for (let x = ox - 1 + ((y >> 2) & 1) * 3; x < ox + fw + 1; x += 6) px(x, y, M.rugDark);
+    rect(ox + 5, oy - 6, fw - 10, 21, M.hole);
+    for (let i = 0; i < 14; i++) { const x = ox + 7 + (hash(i * 7 + (time * 6 | 0)) * (fw - 14) | 0); px(x, oy + 12 + (hash(i) * 3 | 0), M.ember); }
+    rect(ox + 8, oy + 14, fw - 16, 1, M.ember);
+    box(ox + (fw >> 1) - 4, oy - 30, 8, 9, M.brass); rect(ox + (fw >> 1) - 2, oy - 28, 4, 5, M.paper);
+  },
+  stand(o, ox, oy) {
+    box(ox + 4, oy + 1, 8, 14, M.metalDark); rect(ox + 5, oy + 2, 6, 1, M.metal);
+    rect(ox + 8, oy - 8, 1, 10, M.woodFront); rect(ox + 8, oy - 9, 3, 1, M.woodFront);
+  },
+};
+
+// ================================================================ game state
+let state = 'title', time = 0, playTime = 0, caughtCount = 0, caughtT = 0, paused = false, houseMul = 1;
+let checkpoint = null, curRoom = null, beatT = 0, threat = 0, whisperT = 0;
+const inv = { brass: false, front: false, battery: false };
+const player = { tx: 0, ty: 0, x: 0, y: 0, dir: 'up', moving: false, fx: 0, fy: 0, mt: 0, turnT: 0, steps: 0, bumpT: 0,
+  hidden: null, flash: false, battery: 1, dead: false, beamA: -Math.PI / 2, lampLv: 0, lampSrc: null };
+const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
+const ANG = { up: -Math.PI / 2, down: Math.PI / 2, left: Math.PI, right: 0 };
+const NR = 64; const beamRays = new Float32Array(NR);
+let door = null; // a door transition in progress
+
+function makeGhost(tx, ty) {
+  const g = { x: tx * TS + 8, y: ty * TS + 8, state: 'idle', timer: 0, tgx: 0, tgy: 0, ph: Math.random() * 6, flip: false, lurk: 0, delay: 0, eyes: 0, fx: 0, fy: 0 };
+  pickTarget(g, A); return g;
+}
+function pickTarget(g, a) {
+  const [x, y] = a.floor[(Math.random() * a.floor.length) | 0];
+  g.tgx = x * TS + 8; g.tgy = y * TS + 8; g.timer = 6 + Math.random() * 6;
+}
+
+function newGame() {
+  for (const a of Object.values(AREAS)) {
+    A = a;
+    a.ghosts = a.spawns.map(([x, y]) => makeGhost(x, y));
+    a.items.forEach(i => i.taken = false);
+  }
+  const lock = DOORS.lock, up = AREAS.up;
+  for (const [x, y] of lock.tiles) { up.map[y][x] = 'L'; up.solid[y * up.w + x] = 1; }
+  for (const l of ALL_LAMPS) { l.on = false; l.burn = 0; l.cool = 0; l.int = 1; }
+  A = AREAS.hall;
+  const s = A.start;
+  Object.assign(player, { tx: s.x, ty: s.y, x: s.x * TS, y: s.y * TS, dir: s.dir, moving: false, hidden: null,
+    flash: false, battery: 1, dead: false, beamA: ANG[s.dir], turnT: 0 });
+  const startLamp = A.objs.find(o => o.start);
+  lightLamp(startLamp, true);
+  checkpoint = { area: 'hall', x: s.x, y: s.y, lamp: startLamp };
+  inv.brass = inv.front = inv.battery = false;
+  houseMul = 1; caughtCount = 0; playTime = 0; curRoom = null; door = null;
+  updateKeys(); hideMsg();
+}
+function lightLamp(l, quiet) { l.on = true; l.burn = CONFIG.lampBurnSeconds; l.int = 1; if (!quiet) SFX.lamp(); }
+
+// ================================================================ input
+const held = [];
+let touchDir = null;
+const KEYMAP = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
+addEventListener('keydown', e => {
+  if (e.target.closest && e.target.closest('#tune') && e.code !== 'Escape' && e.code !== 'KeyT') return;
+  const d = KEYMAP[e.code];
+  if (d) { if (!held.includes(d)) held.push(d); e.preventDefault(); return; }
+  if (e.repeat) return;
+  if (e.code === 'KeyF' || e.code === 'KeyX') { pressB(); e.preventDefault(); }
+  else if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'KeyZ' || e.code === 'Enter') { pressA(); e.preventDefault(); }
+  else if (e.code === 'KeyT') toggleTune();
+  else if (e.code === 'Escape' && !tuneEl.hidden) toggleTune();
+  else if (e.code === 'KeyM') { muted = !muted; say(muted ? 'Sound off.' : 'Sound on.', 1.2); }
+});
+addEventListener('keyup', e => { const d = KEYMAP[e.code]; if (d) { const i = held.indexOf(d); if (i >= 0) held.splice(i, 1); } });
+addEventListener('blur', () => { held.length = 0; setTouchDir(null); });
+function heldDir() { return touchDir || held[held.length - 1] || null; }
+
+function pressA() {
+  ac();
+  if (state === 'title') { start(); return; }
+  if (state !== 'play' || paused) return;
+  if (msg.show && msg.shown < msg.text.length) { msg.shown = msg.text.length; return; }
+  if (player.hidden) { unhide(); return; }
+  if (player.moving) return;
+  const [dx, dy] = DIRS[player.dir], fx = player.tx + dx, fy = player.ty + dy;
+  const d = A.doorAt.get(fx + ',' + fy);
+  if (d && d.kind !== 'stairs') { useDoor(d); return; }
+  const id = A.objGrid[fy * A.w + fx]; if (id < 0) return;
+  const o = A.objs[id];
+  if (HIDE[o.type]) hide(o, fx, fy);
+  else if (o.type === 'lamp') {
+    if (o.on) { o.on = false; o.cool = CONFIG.lampCooldownSeconds; SFX.click(); }
+    else if (o.cool > 0) { SFX.fail(); say('The bulb is still too hot. Give it a moment.', 1.8); }
+    else { lightLamp(o); setCheckpoint(o); }
+  } else say(o.text || FLAVOR[o.type] || '...');
+}
+function pressB() {
+  ac();
+  if (state === 'title') { start(); return; }
+  if (state !== 'play' || paused) return;
+  if (player.hidden) { say('Not in here. It would see.', 1.6); return; }
+  if (player.dead) { SFX.fail(); say('The flashlight is still charging.', 1.4); return; }
+  player.flash = !player.flash; SFX.click();
+}
+
+// touch: a D-pad you can slide across, and two buttons
+let isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+let touchUI = isTouch;
+const dpad = document.getElementById('dpad');
+function dpadAt(e) {
+  const r = dpad.getBoundingClientRect(), x = e.clientX - r.left - r.width / 2, y = e.clientY - r.top - r.height / 2;
+  if (Math.hypot(x, y) < 14) return null;
+  return Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : (y > 0 ? 'down' : 'up');
+}
+function setTouchDir(d) { touchDir = d; dpad.className = d ? 'pressed-' + d : ''; }
+dpad.addEventListener('pointerdown', e => { ac(); dpad.setPointerCapture(e.pointerId); setTouchDir(dpadAt(e)); e.preventDefault(); });
+dpad.addEventListener('pointermove', e => { if (dpad.hasPointerCapture(e.pointerId)) setTouchDir(dpadAt(e)); });
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => dpad.addEventListener(t, () => setTouchDir(null)));
+const pressStart = () => { ac(); if (state === 'title') start(); else toggleTune(); };
+const pressSelect = () => { ac(); muted = !muted; if (state === 'play') say(muted ? 'Sound off.' : 'Sound on.', 1.2); };
+for (const [id, fn] of [['bA', pressA], ['bB', pressB], ['bStart', pressStart], ['bSelect', pressSelect]]) {
+  const el = document.getElementById(id);
+  el.addEventListener('pointerdown', e => { e.preventDefault(); el.classList.add('down'); fn(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(t => el.addEventListener(t, () => el.classList.remove('down')));
+}
+addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('touchstart', () => { if (!isTouch) { isTouch = true; layout(); } }, { passive: true });
+document.addEventListener('dblclick', e => e.preventDefault());
+
+// ================================================================ player
+function pCenter() {
+  if (player.hidden) { const o = player.hidden.obj; return { x: o.x * TS + o.w * 8, y: o.y * TS + o.h * 8 }; }
+  return { x: player.x + 8, y: player.y + 8 };
+}
+function updatePlayer(dt) {
+  player.turnT -= dt; player.bumpT -= dt;
+  const d = heldDir();
+  if (player.hidden) {
+    // look around from under the furniture
+    const h = player.hidden;
+    if (h.kind !== 'slats' && (d === 'left' || d === 'right')) h.look = Math.max(-1.4, Math.min(1.4, h.look + (d === 'left' ? -1 : 1) * dt * 1.6));
+    return;
+  }
+  let arrived = false;
+  if (player.moving) {
+    player.mt += dt / CONFIG.stepTime;
+    if (player.mt >= 1) {
+      player.moving = false; player.x = player.tx * TS; player.y = player.ty * TS; arrived = true;
+      if (onArrive()) return;
+    } else {
+      player.x = (player.fx + (player.tx - player.fx) * player.mt) * TS;
+      player.y = (player.fy + (player.ty - player.fy) * player.mt) * TS;
+    }
+  }
+  if (!player.moving && d) {
+    if (player.dir !== d) { player.dir = d; if (!arrived) player.turnT = 0.09; }
+    if (player.turnT <= 0) {
+      const [dx, dy] = DIRS[d], nx = player.tx + dx, ny = player.ty + dy;
+      if (!A.solid[ny * A.w + nx]) {
+        player.fx = player.tx; player.fy = player.ty; player.tx = nx; player.ty = ny;
+        player.moving = true; player.mt = arrived ? player.mt - 1 : 0; player.steps++;
+      } else if (player.bumpT <= 0) {
+        // walking into a door opens it
+        const dr = A.doorAt.get(nx + ',' + ny);
+        if (dr && dr.kind !== 'stairs') { player.bumpT = 0.6; useDoor(dr); }
+      }
+    }
+  }
+  let da = ANG[player.dir] - player.beamA;
+  while (da > Math.PI) da -= Math.PI * 2; while (da < -Math.PI) da += Math.PI * 2;
+  player.beamA += da * Math.min(1, dt * 16);
+}
+function onArrive() {
+  const it = A.items.find(i => !i.taken && i.x === player.tx && i.y === player.ty);
+  if (it) takeItem(it);
+  const dr = A.doorAt.get(player.tx + ',' + player.ty);
+  if (dr && dr.kind === 'stairs') { useDoor(dr); return true; }
+  const r = A.rooms.find(r => player.tx >= r.x && player.tx < r.x + r.w && player.ty >= r.y && player.ty < r.y + r.h);
+  if (r && r !== curRoom) { curRoom = r; showSign(r.name); }
+  return false;
+}
+function takeItem(it) {
+  it.taken = true; SFX.key();
+  if (it.kind === 'brass') { inv.brass = true; say('A small brass key. It must open something upstairs.', 3); }
+  else if (it.kind === 'battery') { inv.battery = true; player.battery = 1; player.dead = false; say('A fresh battery pack. Your flashlight will last much longer now.', 3); }
+  else if (it.kind === 'front') {
+    inv.front = true; houseMul = 1.15;
+    say('The front door key! Somewhere below, a door slams.', 3.2);
+    setTimeout(() => { if (state === 'play') SFX.slam(); }, 900);
+    const hall = AREAS.hall, keep = A; A = hall;
+    hall.ghosts.push(makeGhost(5, 5), makeGhost(24, 6)); A = keep;
+  }
+  updateKeys();
+}
+function updateKeys() {
+  document.getElementById('kBrass').classList.toggle('have', inv.brass);
+  document.getElementById('kFront').classList.toggle('have', inv.front);
+}
+function setCheckpoint(l) {
+  for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1], [1, 1], [-1, 1]]) {
+    const x = l.x + dx, y = l.y + dy;
+    if (!A.solid[y * A.w + x] && A.map[y][x] !== 'S') { checkpoint = { area: A.id, x, y, lamp: l }; return; }
+  }
+}
+function hide(o, inX, inY) {
+  player.hidden = { obj: o, kind: HIDE[o.type], fromX: player.tx, fromY: player.ty, inX, inY, look: 0, shake: false };
+  player.flash = false; SFX.hide();
+  for (const g of A.ghosts) if (g.state === 'hunt') { g.state = 'search'; g.timer = 5 + Math.random() * 3; }
+}
+function unhide() { player.hidden = null; SFX.hide(); }
+
+// ---------------------------------------------------------------- doors between wings
+function useDoor(d) {
+  if (state !== 'play') return;
+  if (d.kind === 'front') {
+    if (inv.front) win(); else { SFX.locked(); say('The front door is locked tight. There must be a key somewhere in the house.'); }
+    return;
+  }
+  if (d.kind === 'lock') {
+    if (!inv.brass) { SFX.locked(); say('Locked. The keyhole is small and brass.'); return; }
+    const a = AREAS[d.area];
+    for (const [x, y] of d.tiles) { a.map[y][x] = '.'; a.solid[y * a.w + x] = 0; }
+    SFX.door(); say('The brass key turns. The study door creaks open.', 2.4);
+    return;
+  }
+  const to = DOORS[d.to];
+  const p = pCenter();
+  const followers = A.ghosts.filter(g => g.state === 'hunt' && g.delay <= 0 && Math.hypot(g.x - p.x, g.y - p.y) < 6 * TS);
+  door = { to, t: 0, swapped: false, followers };
+  state = 'door'; player.moving = false;
+  fadeEl.style.opacity = 1; SFX.door();
+}
+function finishDoor() {
+  const { to, followers } = door;
+  A.ghosts = A.ghosts.filter(g => !followers.includes(g));
+  A = AREAS[to.area];
+  const [x, y, dir] = to.arrive;
+  Object.assign(player, { tx: x, ty: y, x: x * TS, y: y * TS, dir, beamA: ANG[dir], moving: false, turnT: 0.15 });
+  const p = pCenter();
+  for (const g of A.ghosts) if (Math.hypot(g.x - p.x, g.y - p.y) < 7 * TS) relocate(g, p, 10);
+  for (const g of followers) { g.x = p.x; g.y = p.y; g.state = 'hunt'; g.delay = 2.2 + Math.random(); A.ghosts.push(g); }
+  curRoom = null; door.swapped = true;
+  fadeEl.style.opacity = 0;
+  const r = A.rooms.find(r => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+  if (r) curRoom = r;
+  showSign(A.name, r && r.name);
+}
+function relocate(g, p, minTiles) {
+  let t, n = 0;
+  do { t = A.floor[(Math.random() * A.floor.length) | 0]; } while (Math.hypot(t[0] * TS - p.x, t[1] * TS - p.y) < minTiles * TS && ++n < 200);
+  g.x = t[0] * TS + 8; g.y = t[1] * TS + 8; g.state = 'idle'; pickTarget(g, A);
+}
+
+// ---------------------------------------------------------------- flashlight & lamps
+function updateBattery(dt) {
+  const secs = CONFIG.batterySeconds * (inv.battery ? 1.75 : 1);
+  if (player.flash) {
+    player.battery -= dt / secs;
+    if (player.battery <= 0) { player.battery = 0; player.flash = false; player.dead = true; SFX.dead(); say('Your flashlight dies.', 1.6); }
+  } else {
+    const rs = player.lampLv >= SAFE ? CONFIG.lampChargeSeconds : CONFIG.rechargeSeconds;
+    player.battery = Math.min(1, player.battery + dt / rs);
+    if (player.dead && player.battery >= CONFIG.restartAt) player.dead = false;
+  }
+}
+function updateLamps(dt) {
+  for (const l of ALL_LAMPS) {
+    if (l.on) {
+      l.burn -= dt;
+      l.int = l.burn < 5 ? (Math.random() < 0.22 ? 0.3 + Math.random() * 0.3 : 1) : 1;
+      if (l.burn <= 0) {
+        l.on = false; l.cool = CONFIG.lampCooldownSeconds;
+        if (l.area === A) { const p = pCenter(); if (Math.hypot(p.x - l.cx, p.y - l.cy) < 100) { SFX.pop(); say('The bulb sputters out.', 1.6); } }
+      }
+    } else l.cool -= dt;
+  }
+  for (const l of A.lights) if (l.type === 'fireplace') l.int = 0.5 + Math.sin(time * 9) * 0.04 + Math.random() * 0.05;
+}
+const SAFE = 1.5;
+function lampLevel(x, y) {
+  let best = 0, src = null;
+  for (const l of A.lights) {
+    if (!l.on || !l.safe) continue;
+    const dx = x - l.cx, dy = y - l.cy, d2 = dx * dx + dy * dy;
+    if (d2 >= l.R * l.R) continue;
+    const d = Math.sqrt(d2);
+    const ai = (((Math.atan2(dy, dx) + Math.PI) / (Math.PI * 2) * NL) | 0) % NL;
+    if (d > l.rays[ai] + 4) continue;
+    const v = l.int * 3.3 * Math.pow(1 - d / l.R, 0.7);
+    if (v > best) { best = v; src = l; }
+  }
+  return [best, src];
+}
+// Light at a world point from the room itself (moon, lamps, fire), without the flashlight.
+function lightAt(wx, wy) {
+  let L = CONFIG.reveal ? 2.3 : CONFIG.ambient;
+  const ix = wx | 0, iy = wy | 0;
+  if (ix >= 0 && iy >= 0 && ix < A.pw && iy < A.ph) { const m = A.moon[iy * A.pw + ix]; if (m > L) L = m; }
+  for (const l of A.lights) {
+    if (!l.on) continue;
+    const dx = wx - l.cx, dy = wy - l.cy, d2 = dx * dx + dy * dy;
+    if (d2 >= l.R * l.R) continue;
+    const d = Math.sqrt(d2), ai = (((Math.atan2(dy, dx) + Math.PI) / (Math.PI * 2) * NL) | 0) % NL;
+    if (d <= l.rays[ai] + 16) { const v = l.int * 3.3 * Math.pow(1 - d / l.R, 0.7); if (v > L) L = v; }
+  }
+  return L;
+}
+function castRay(x, y, a, max) {
+  const c = Math.cos(a), s = Math.sin(a);
+  for (let d = 2; d < max; d += 1.5) if (wallAtPx(x + c * d, y + s * d)) return d;
+  return max;
+}
+function beamGeom() {
+  const range = CONFIG.beamRange * TS, spread = CONFIG.beamSpreadDeg * Math.PI / 360;
+  return { range, spread, core: Math.min(CONFIG.beamCoreDeg * Math.PI / 360, spread * 0.9) };
+}
+function updateBeam() {
+  const { range, spread } = beamGeom(), p = pCenter();
+  for (let i = 0; i < NR; i++) beamRays[i] = castRay(p.x, p.y, player.beamA - spread + 2 * spread * i / (NR - 1), range + 2);
+}
+function beamValue(a, t, core, spread) {
+  const coreV = 3.6 * (1 - t * t);
+  if (a < core) return coreV;
+  const u = (a - core) / (spread - core), blend = Math.max(0, 1 - (a - core) / (core * 0.5 + 0.01));
+  return Math.max(2.3 * (1 - t) * (1 - u * u), coreV * blend);
+}
+function beamLevel(x, y) {
+  if (!player.flash || player.hidden) return 0;
+  const { range, spread, core } = beamGeom(), p = pCenter();
+  const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy);
+  if (d > range) return 0;
+  if (d < 14) return 2.4;
+  let a = Math.atan2(dy, dx) - player.beamA;
+  while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2;
+  if (Math.abs(a) > spread) return 0;
+  const ri = Math.max(0, Math.min(NR - 1, Math.round((a + spread) / (2 * spread) * (NR - 1))));
+  if (d > beamRays[ri] + 8) return 0;
+  return beamValue(Math.abs(a), d / range, core, spread);
+}
+
+// ================================================================ ghosts
+function moveToward(g, x, y, speed, dt) {
+  const dx = x - g.x, dy = y - g.y, d = Math.hypot(dx, dy);
+  if (d < 0.5) return d;
+  const s = Math.min(d, speed * dt);
+  g.x += dx / d * s; g.y += dy / d * s;
+  if (Math.abs(dx) > 2) g.flip = dx < 0;
+  return d;
+}
+function updateGhosts(dt) {
+  const p = pCenter();
+  const lampSafe = player.lampLv >= SAFE, hid = player.hidden;
+  for (const g of A.ghosts) {
+    if (g.delay > 0) { g.delay -= dt; if (g.delay <= 0) SFX.creak(); continue; }
+    g.ph += dt;
+    const d = Math.hypot(p.x - g.x, p.y - g.y);
+    const wander = CONFIG.ghostWander * houseMul, chase = CONFIG.ghostChase * houseMul;
+    // light drives ghosts away
+    const [ll, src] = lampLevel(g.x, g.y), bl = beamLevel(g.x, g.y);
+    if (bl >= CONFIG.fleeLight || ll >= 1.1) {
+      if (g.state !== 'flee') SFX.shriek(Math.max(0.15, 1 - d / 160));
+      g.state = 'flee'; g.timer = 2.2;
+      if (bl >= ll) { g.fx = p.x; g.fy = p.y; } else { g.fx = src.cx; g.fy = src.cy; }
+    }
+    switch (g.state) {
+      case 'flee': {
+        const dx = g.x - g.fx, dy = g.y - g.fy, n = Math.hypot(dx, dy) || 1;
+        moveToward(g, g.x + dx / n * 40, g.y + dy / n * 40, 100 * houseMul, dt);
+        g.timer -= dt; if (g.timer <= 0) { g.state = 'idle'; pickTarget(g, A); }
+        break;
+      }
+      case 'search': {
+        // hover around your hiding place, sometimes right in front of it
+        const h = hid;
+        if (h) {
+          const o = h.obj, front = Math.sin(g.ph * 0.7) > 0.2;
+          const cx = front ? h.fromX * TS + 8 : o.x * TS + o.w * 8, cy = front ? h.fromY * TS + 8 : o.y * TS + o.h * 8;
+          moveToward(g, cx + Math.cos(g.ph * 1.3) * (front ? 6 : 22), cy + Math.sin(g.ph * 1.3) * (front ? 4 : 14), wander * 1.3, dt);
+        }
+        g.timer -= dt;
+        if (g.timer <= 0 || !h) { g.state = 'idle'; pickTarget(g, A); }
+        break;
+      }
+      case 'hunt':
+        if (hid) { g.state = 'search'; g.timer = 5 + Math.random() * 3; break; }
+        if (d > (CONFIG.senseDark + 6) * TS) { g.state = 'idle'; pickTarget(g, A); break; }
+        if (lampSafe && player.lampSrc) {
+          // wait at the edge of your light
+          const L = player.lampSrc, a = Math.atan2(g.y - L.cy, g.x - L.cx) + dt * 0.35, r = L.R * 0.93;
+          moveToward(g, L.cx + Math.cos(a) * r, L.cy + Math.sin(a) * r, wander * 1.6, dt);
+          g.lurk += dt; if (g.lurk > 12) { g.state = 'idle'; g.lurk = 0; pickTarget(g, A); }
+        } else {
+          g.lurk = 0;
+          const surge = (d < 4 * TS ? CONFIG.ghostLunge : 1) * (0.8 + 0.4 * Math.max(0, Math.sin(g.ph * 2.1)));
+          moveToward(g, p.x, p.y, chase * surge, dt);
+        }
+        break;
+      default: // idle
+        if (!hid && !lampSafe && d < CONFIG.senseDark * TS) { g.state = 'hunt'; g.lurk = 0; SFX.notice(); break; }
+        g.timer -= dt;
+        if (moveToward(g, g.tgx, g.tgy, wander, dt) < 2 || g.timer <= 0) pickTarget(g, A);
+    }
+    g.x = Math.max(8, Math.min(A.pw - 8, g.x)); g.y = Math.max(8, Math.min(A.ph - 8, g.y));
+    // glowing eyes, in short flickers, when one is close and hunting
+    g.eyes -= dt;
+    if (g.state === 'hunt' && d < 7 * TS && g.eyes < -0.6 && Math.random() < dt * 1.2) g.eyes = 0.12 + Math.random() * 0.25;
+    if (!hid && g.state !== 'flee' && d < 9) { caught(g); return; }
+  }
+}
+function caught() {
+  state = 'caught'; caughtT = 0; caughtCount++; player.flash = false; player.moving = false;
+  SFX.caught(); hideMsg();
+}
+function respawn() {
+  const c = checkpoint;
+  A = AREAS[c.area];
+  Object.assign(player, { tx: c.x, ty: c.y, x: c.x * TS, y: c.y * TS, moving: false, hidden: null, flash: false, dead: false, dir: 'down', beamA: ANG.down });
+  player.battery = Math.max(player.battery, 0.6);
+  if (c.lamp) lightLamp(c.lamp, true);
+  const p = pCenter();
+  for (const g of A.ghosts) { g.delay = 0; if (Math.hypot(g.x - p.x, g.y - p.y) < 12 * TS) relocate(g, p, 14); else { g.state = 'idle'; pickTarget(g, A); } }
+  curRoom = null;
+  say(caughtCount === 1 ? 'You wake up by the lamp, gasping. It got you.' : 'You wake up by the lamp again.', 2.6);
+}
+function win() {
+  state = 'won'; SFX.win(); player.flash = false;
+  const m = Math.floor(playTime / 60), s = Math.floor(playTime % 60);
+  document.getElementById('endStats').textContent =
+    `Time ${m}:${String(s).padStart(2, '0')}. Caught ${caughtCount} ${caughtCount === 1 ? 'time' : 'times'}.`;
+  document.getElementById('end').hidden = false;
+  document.getElementById('againBtn').focus();
+}
+function start() {
+  newGame();
+  document.getElementById('title').hidden = true; document.getElementById('end').hidden = true;
+  state = 'play';
+  setTimeout(() => { if (state === 'play') say('The front door slammed shut behind you. Find a way out.', 2.8); }, 500);
+}
+document.getElementById('startBtn').addEventListener('click', e => { e.stopPropagation(); ac(); start(); });
+document.getElementById('againBtn').addEventListener('click', e => { e.stopPropagation(); ac(); start(); });
+
+// ================================================================ top-down rendering
+function drawTile(tx, ty) {
+  if (tx < 0 || ty < 0 || tx >= A.w || ty >= A.h) return;
+  const c = A.map[ty][tx], ox = tx * TS, oy = ty * TS;
+  const faceUp = ty + 1 < A.h && !isWall(tx, ty + 1);
+  if (c === '#' || c === 'W') {
+    if (faceUp) {
+      const pi = A.paint.get(tx + ',' + ty);
+      blit(c === 'W' ? PAT.window : pi !== undefined ? PAT.paint[pi] : PAT.face, ox, oy);
+    } else {
+      blit(PAT.top, ox, oy);
+      if (ty > 0 && !isWall(tx, ty - 1)) rect(ox, oy, 16, 1, M.wallEdge);
+      if (!isWall(tx - 1, ty)) rect(ox, oy, 1, 16, M.wallEdge);
+      if (!isWall(tx + 1, ty)) rect(ox + 15, oy, 1, 16, M.wallEdge);
+    }
+  } else if (c === 'D') blit(faceUp ? PAT.doorFace : PAT.doorTop, ox, oy);
+  else if (c === 'L') blit(PAT.lockFace, ox, oy);
+  else if (c === 'E') { blit(PAT.front, ox, oy); px(ox + (A.map[ty][tx + 1] === 'E' ? 13 : 2), oy + 8, M.brass); }
+  else if (c === 'S') {
+    blit(PAT.stairs, ox, oy);
+    if (A.map[ty][tx - 1] !== 'S') { rect(ox, oy, 2, 16, M.k); rect(ox + 2, oy, 1, 16, M.woodTop); }
+    if (A.map[ty][tx + 1] !== 'S') { rect(ox + 14, oy, 2, 16, M.k); rect(ox + 13, oy, 1, 16, M.woodTop); }
+  } else if (c === ',') {
+    blit(PAT.rug, ox, oy);
+    const r = (x, y) => A.map[y] && A.map[y][x] === ',';
+    if (!r(tx, ty - 1)) { rect(ox, oy + 1, 16, 1, M.rugEdge); rect(ox, oy, 16, 1, M.rugDark); }
+    if (!r(tx, ty + 1)) { rect(ox, oy + 14, 16, 1, M.rugEdge); rect(ox, oy + 15, 16, 1, M.rugDark); }
+    if (!r(tx - 1, ty)) { rect(ox + 1, oy, 1, 16, M.rugEdge); rect(ox, oy, 1, 16, M.rugDark); }
+    if (!r(tx + 1, ty)) { rect(ox + 14, oy, 1, 16, M.rugEdge); rect(ox + 15, oy, 1, 16, M.rugDark); }
+  } else if (c === ':') blit(PAT.check, ox, oy);
+  else blit(PAT.wood[(tx * 7 + ty * 3) & 3], ox, oy);
+}
+function drawPlayer() {
+  const set = player.dir === 'up' ? PSPR.up : player.dir === 'down' ? PSPR.down : PSPR.side;
+  let f = 0;
+  if (player.moving && player.mt > 0.25 && player.mt < 0.75) f = (player.steps & 1) ? 1 : 2;
+  sprite(set[f], player.x, player.y - 5 + (f ? -1 : 0), player.dir === 'left');
+  if (player.flash) { const [dx, dy] = DIRS[player.dir]; px(player.x + 8 + dx * 7, player.y + 4 + dy * 5, M.spark); }
+}
+function drawItem(it) {
+  const ox = it.x * TS, oy = it.y * TS + Math.round(Math.sin(time * 3));
+  if (it.kind === 'battery') {
+    box(ox + 3, oy + 4, 10, 8, M.metal); rect(ox + 4, oy + 5, 3, 6, M.key); rect(ox + 13, oy + 6, 2, 4, M.metalHi);
+  } else {
+    rect(ox + 3, oy + 6, 5, 5, M.k); rect(ox + 4, oy + 7, 3, 3, M.key); px(ox + 5, oy + 8, M.k);
+    rect(ox + 7, oy + 8, 7, 2, M.key); rect(ox + 11, oy + 10, 1, 2, M.key); rect(ox + 13, oy + 10, 1, 2, M.key);
+    if (it.kind === 'front') { rect(ox + 2, oy + 4, 2, 3, M.blanket); rect(ox + 1, oy + 7, 2, 3, M.blanket); }
+  }
+  if (((time * 1.5) | 0) % 3 === 0) { px(ox + 4, oy + 4, M.spark); px(ox + 3, oy + 4, M.spark); px(ox + 4, oy + 3, M.spark); px(ox + 5, oy + 4, M.spark); px(ox + 4, oy + 5, M.spark); }
+  rect(ox + 3, oy + 14, 11, 1, M.shadow);
+}
+function ghostSprite(g) { return GSPR[g.eyes > 0 ? 1 : 0][((g.ph * 4) | 0) & 1]; }
+function drawGhosts() {
+  for (const g of A.ghosts) {
+    if (g.delay > 0) continue;
+    const bob = Math.round(Math.sin(g.ph * 3) * 2);
+    sprite(ghostSprite(g), g.x - 8, g.y - 22 + bob, g.flip, g.state === 'flee' ? 1 : 0, (time * 30) | 0);
+  }
+}
+
+function render() {
+  if (player.hidden && player.hidden.kind !== 'slats' && state === 'play') { renderFP(); finish(); return; }
+  fb.fill(M.void);
+  const tx0 = Math.floor(camX / TS), ty0 = Math.floor(camY / TS);
+  for (let ty = ty0; ty <= ty0 + VH / TS + 1; ty++) for (let tx = tx0; tx <= tx0 + VW / TS + 1; tx++) drawTile(tx, ty);
+  const list = [];
+  for (const o of A.objs) {
+    const ox = o.x * TS, oy = o.y * TS;
+    if (ox + o.w * TS + 8 < camX || ox - 8 > camX + VW || oy + o.h * TS + 4 < camY || oy - 36 > camY + VH) continue;
+    list.push(o);
+  }
+  if (!player.hidden && state !== 'caught') list.push({ sortY: player.y + 16.5, draw: drawPlayer });
+  for (const it of A.items) if (!it.taken) list.push({ sortY: it.y * TS + 15, draw: () => drawItem(it) });
+  list.sort((a, b) => a.sortY - b.sortY);
+  for (const o of list) { if (o.draw) o.draw(); else DRAW[o.type](o, o.x * TS, o.y * TS); }
+  drawGhosts();
+  if (state === 'caught' && caughtT < 1.0) {
+    const k = Math.min(11, 3 + caughtT * 20);
+    spriteScaled(GSPR[1][((time * 8) | 0) & 1], VW / 2 + (Math.random() * 6 - 3), VH * 0.39 + (Math.random() * 6 - 3), k, 11);
+  }
+  shade();
+  if (player.hidden && state === 'play') slatsMask();
+  finish();
+}
+function finish() {
+  // static creeps in when a hunting ghost is close
+  if (state === 'play' || state === 'caught') {
+    const n = state === 'caught' ? 2500 : (threat * threat * 700) | 0;
+    for (let k = 0; k < n; k++) out[(Math.random() * VW * VH) | 0] = PAL32[Math.random() < 0.5 ? 2 : 3];
+  }
+  ctx.putImageData(img, 0, 0);
+}
+
+function shade() {
+  const p = pCenter();
+  const flashOn = player.flash && !player.hidden && state === 'play';
+  const { range, spread, core } = beamGeom(), range2 = range * range;
+  const cosSpread = Math.cos(spread), bc = Math.cos(player.beamA), bs = Math.sin(player.beamA);
+  let fpow = 1; if (flashOn && player.battery < 0.15 && Math.random() < 0.18) fpow = 0.35;
+  const amb = CONFIG.reveal ? 2.3 : CONFIG.ambient;
+  const halo = player.hidden ? 0 : 1.35, haloR = 30, haloR2 = haloR * haloR;
+  const eyes = player.hidden ? CONFIG.hideEyes : 0, eyesR = 8 * TS;
+  const ls = A.lights.filter(l => l.on && l.cx + l.R > camX && l.cx - l.R < camX + VW && l.cy + l.R > camY && l.cy - l.R < camY + VH);
+  const lsn = ls.length, moon = A.moon, pw = A.pw;
+  let i = 0;
+  for (let y = 0; y < VH; y++) {
+    const wy = camY + y, brow = (wy & 3) * 4, mrow = wy * pw;
+    for (let x = 0; x < VW; x++, i++) {
+      const wx = camX + x;
+      let L = amb;
+      const mv = moon[mrow + wx]; if (mv > L) L = mv;
+      const dx = wx - p.x, dy = wy - p.y, d2 = dx * dx + dy * dy;
+      if (halo && d2 < haloR2) { const v = halo * (1 - Math.sqrt(d2) / haloR); if (v > L) L = v; }
+      if (eyes && d2 < eyesR * eyesR) { const v = eyes * (1 - Math.sqrt(d2) / eyesR); if (v > L) L = v; }
+      if (flashOn && d2 < range2) {
+        const d = Math.sqrt(d2);
+        if (d < 12) { const v = (2.4 - d * 0.08) * fpow; if (v > L) L = v; }
+        const dot = dx * bc + dy * bs;
+        if (dot > 0) {
+          const ca = dot / d;
+          if (ca > cosSpread) {
+            const a = Math.acos(ca > 1 ? 1 : ca), cr = bc * dy - bs * dx, sa = cr < 0 ? -a : a;
+            const ri = ((sa + spread) / (2 * spread) * (NR - 1) + 0.5) | 0;
+            if (d <= beamRays[ri] + 16) { const v = beamValue(a, d / range, core, spread) * fpow; if (v > L) L = v; }
+          }
+        }
+      }
+      for (let k = 0; k < lsn; k++) {
+        const l = ls[k], ldx = wx - l.cx, ldy = wy - l.cy, ld2 = ldx * ldx + ldy * ldy;
+        if (ld2 < l.R * l.R) {
+          const ld = Math.sqrt(ld2), ai = (((Math.atan2(ldy, ldx) + Math.PI) / (Math.PI * 2) * NL) | 0) % NL;
+          if (ld <= l.rays[ai] + 16) { const v = l.int * 3.3 * Math.pow(1 - ld / l.R, 0.7); if (v > L) L = v; }
+        }
+      }
+      const m = fb[i], e = EMIT[m];
+      if (e > L) L = e;
+      let lv = (L + BAYER[brow + (wx & 3)]) | 0;
+      if (lv > 3) lv = 3; else if (lv < 0) lv = 0;
+      out[i] = OUT[m * 4 + lv];
+    }
+  }
+}
+// Looking out through the louvred doors of a wardrobe.
+function slatsMask() {
+  const C0 = PAL32[0], C8 = PAL32[8], C9 = PAL32[9];
+  for (let y = 0; y < VH; y++) {
+    const p = (y + 3) % 11;
+    for (let x = 0; x < VW; x++) {
+      if (p < 6) out[y * VW + x] = p === 0 ? C9 : p === 5 ? C0 : C8;
+      else if (x < 10 || x > VW - 11) out[y * VW + x] = C8;
+    }
+  }
+  if (player.hidden.shake) for (let k = 0; k < 60; k++) out[(Math.random() * VW * VH) | 0] = PAL32[3];
+}
+
+// ================================================================ first-person view from a hiding place
+const FOV = 1.2, WALLH = 1.5;
+const BLOCK = {
+  table: [0.35, 0.78, 'cloth'], billiard: [0.3, 0.8, 'felt'], desk: [0, 0.78, 'woodFront'], bed: [0.12, 0.55, 'blanket'],
+  wardrobe: [0, 1.35, 'woodFront'], shelf: [0, 1.35, 'shelf'], clock: [0, 1.4, 'woodFront'], piano: [0, 1.0, 'woodDark'],
+  chair: [0, 0.8, 'woodFront'], armchair: [0, 0.7, 'fabric'], sofa: [0, 0.65, 'fabric'], plant: [0, 0.8, 'leaf'],
+  armor: [0, 1.25, 'metalHi'], bust: [0, 1.1, 'tileA'], bench: [0.15, 0.4, 'woodTop'], globe: [0, 0.8, 'book2'],
+  crate: [0, 0.6, 'woodFront'], chest: [0, 0.5, 'woodFront'], counter: [0, 0.7, 'woodFront'], stove: [0, 0.75, 'metal'],
+  fireplace: [0, 1.3, 'brick'], stand: [0, 0.6, 'metalDark'], doll: [0, 0.3, 'porcelain'], tub: [0.05, 0.6, 'metalHi'],
+};
+const FPV = { ex: 0, ey: 0, dirX: 1, dirY: 0, plX: 0, plY: 0, K: 1, eye: 0.16, yH: 80 };
+function putFP(i, x, y, m, L) {
+  const e = EMIT[m]; if (e > L) L = e;
+  let lv = (L + BAYER[(y & 3) * 4 + (x & 3)]) | 0;
+  if (lv > 3) lv = 3; else if (lv < 0) lv = 0;
+  out[i] = OUT[m * 4 + lv];
+}
+const eyesL = dist => CONFIG.hideEyes * (1 - dist / 9);
+function floorMat(wx, wy) {
+  const tx = Math.floor(wx), ty = Math.floor(wy);
+  if (tx < 0 || ty < 0 || tx >= A.w || ty >= A.h) return M.void;
+  const c = A.map[ty][tx];
+  const p = c === ',' ? PAT.rug : c === ':' ? PAT.check : c === 'S' ? PAT.stairs : PAT.wood[(tx * 7 + ty * 3) & 3];
+  return p[(((wy - ty) * 16) | 0) * 16 + (((wx - tx) * 16) | 0)];
+}
+function blockTex(type, base, u, v) {
+  if (type === 'chair' || type === 'bench') {
+    // legs and a seat; you can see between the legs
+    const leg = u < 0.16 || u > 0.84;
+    if (type === 'chair' && v < 0.45) return (u < 0.1 || u > 0.9 || v < 0.08 || (v > 0.2 && v < 0.26)) ? M.woodFront : -1;
+    if (v < 0.58 && v >= (type === 'chair' ? 0.45 : 0)) return M.fabric;
+    return leg ? M.woodDark : -1;
+  }
+  if (u < 0.04 || u > 0.96 || v < 0.03) return M.k;
+  if (type === 'shelf') { if ((v * 4) % 1 < 0.14) return M.woodDark; return [M.book1, M.book2, M.book3, M.book4][(((u * 9) | 0) + ((v * 4) | 0) * 3) & 3]; }
+  if (type === 'wardrobe') { if (Math.abs(u - 0.5) < 0.03) return M.k; return (((v * 16) | 0) & 1) && v > 0.1 && v < 0.9 ? M.woodDark : M.woodFront; }
+  if (type === 'table') return v > 0.86 ? ((((u * 24) | 0) & 1) ? M.clothShade : M.k) : M.cloth;
+  if (type === 'fireplace') { if (u > 0.25 && u < 0.75 && v > 0.45) return v > 0.9 ? M.ember : M.hole; return (((v * 10) | 0) & 1) && (((u * 6) | 0) & 1) ? M.rugDark : M.brick; }
+  if (type === 'bed') return v > 0.8 ? M.cloth : M.blanket;
+  return M[base];
+}
+function renderFP() {
+  const h = player.hidden, kind = h.kind, F = FPV;
+  const ox = h.fromX - h.inX, oy = h.fromY - h.inY;
+  F.ex = h.inX + 0.5 + ox * 0.32; F.ey = h.inY + 0.5 + oy * 0.32;
+  const ang = Math.atan2(oy, ox) + h.look;
+  F.dirX = Math.cos(ang); F.dirY = Math.sin(ang);
+  const pl = Math.tan(FOV / 2); F.plX = -F.dirY * pl; F.plY = F.dirX * pl;
+  F.K = (VW / 2) / pl;
+  F.eye = kind === 'tub' ? 0.5 : kind === 'bed' ? 0.1 : 0.16;
+  F.yH = Math.round(VH * (kind === 'tub' ? 0.41 : kind === 'bed' ? 0.62 : 0.575));
+  if (h.shake) { F.yH += Math.round(Math.random() * 2 - 1); }
+  const { ex, ey, dirX, dirY, plX, plY, K, eye, yH } = F;
+  const own = h.obj.id;
+  depth.fill(1e9);
+  for (let x = 0; x < VW; x++) {
+    const cx = 2 * x / VW - 1, rdx = dirX + plX * cx, rdy = dirY + plY * cx;
+    // floor and ceiling
+    for (let y = 0; y < VH; y++) {
+      const i = y * VW + x;
+      let dist, m, L;
+      if (y > yH) { dist = eye * K / (y - yH); const wx = ex + rdx * dist, wy = ey + rdy * dist; m = floorMat(wx, wy); L = lightAt(wx * TS, wy * TS); }
+      else { dist = (WALLH - eye) * K / (yH - y + 1); const wx = ex + rdx * dist, wy = ey + rdy * dist; m = M.ceil; L = lightAt(wx * TS, wy * TS) * 0.6; }
+      const e = eyesL(dist); if (e > L) L = e;
+      putFP(i, x, y, m, L); depth[i] = dist;
+    }
+    // step through the grid
+    let mx = Math.floor(ex), my = Math.floor(ey);
+    const ddx = Math.abs(1 / rdx), ddy = Math.abs(1 / rdy);
+    let sx, sy, sdx, sdy;
+    if (rdx < 0) { sx = -1; sdx = (ex - mx) * ddx; } else { sx = 1; sdx = (mx + 1 - ex) * ddx; }
+    if (rdy < 0) { sy = -1; sdy = (ey - my) * ddy; } else { sy = 1; sdy = (my + 1 - ey) * ddy; }
+    for (let n = 0; n < 80; n++) {
+      let side;
+      if (sdx < sdy) { sdx += ddx; mx += sx; side = 0; } else { sdy += ddy; my += sy; side = 1; }
+      const dist = side === 0 ? sdx - ddx : sdy - ddy;
+      if (dist > 26) break;
+      const hx = ex + rdx * dist, hy = ey + rdy * dist;
+      let u = side === 0 ? hy : hx; u -= Math.floor(u);
+      const shadeK = side === 0 ? 0.85 : 1;
+      if (isWall(mx, my)) {
+        const c = A.map[my] ? A.map[my][mx] : '#';
+        let p = PAT.face;
+        if (side === 1 && sy < 0) { // a south-facing wall: windows, doors, paintings
+          if (c === 'W') p = PAT.window; else if (c === 'D') p = PAT.doorFace; else if (c === 'L') p = PAT.lockFace;
+          else { const pi = A.paint.get(mx + ',' + my); if (pi !== undefined) p = PAT.paint[pi]; }
+        } else if (c === 'D' || c === 'E') p = PAT.doorFace;
+        const top = yH - (WALLH - eye) * K / dist, bot = yH + eye * K / dist;
+        let L = lightAt((hx - rdx * 0.04) * TS, (hy - rdy * 0.04) * TS) * shadeK; const e = eyesL(dist); if (e > L) L = e;
+        const tu = Math.min(15, (u * 16) | 0);
+        for (let y = Math.max(0, Math.ceil(top)); y <= Math.min(VH - 1, Math.floor(bot)); y++) {
+          const i = y * VW + x; if (dist >= depth[i]) continue;
+          putFP(i, x, y, p[Math.min(15, ((y - top) / (bot - top) * 16) | 0) * 16 + tu], L); depth[i] = dist;
+        }
+        break;
+      }
+      const id = A.objGrid[my * A.w + mx];
+      if (id >= 0 && id !== own) {
+        const o = A.objs[id], b = BLOCK[o.type];
+        if (!b) continue;
+        u = side === 1 ? (hx - o.x) / o.w : (hy - o.y) / o.h; // across the whole piece, not per tile
+        const top = yH - (b[1] - eye) * K / dist, bot = yH - (b[0] - eye) * K / dist;
+        let L = lightAt((hx - rdx * 0.04) * TS, (hy - rdy * 0.04) * TS) * shadeK; const e = eyesL(dist); if (e > L) L = e;
+        for (let y = Math.max(0, Math.ceil(top)); y <= Math.min(VH - 1, Math.floor(bot)); y++) {
+          const i = y * VW + x; if (dist >= depth[i]) continue;
+          const m = blockTex(o.type, b[2], u, (y - top) / (bot - top)); if (m < 0) continue;
+          putFP(i, x, y, m, L); depth[i] = dist;
+        }
+      }
+    }
+  }
+  // lamps and ghosts stand in the room as flat sprites
+  for (const o of A.objs) if (o.type === 'lamp' && o.id !== own) billboard(LAMP_SPR[o.on && o.int > 0.6 ? 1 : 0], o.x + 0.5, o.y + 0.5, 1.3, 0, false, 0);
+  for (const g of A.ghosts) {
+    if (g.delay > 0) continue;
+    billboard(ghostSprite(g), g.x / TS, g.y / TS, 1.45, 0.08 + Math.sin(g.ph * 3) * 0.04, g.flip, g.state === 'flee' ? 1 : 0);
+  }
+  fpFrame(kind);
+}
+function billboard(s, wx, wy, hU, botU, flip, dither) {
+  const { ex, ey, dirX, dirY, plX, plY, K, eye, yH } = FPV;
+  const rx = wx - ex, ry = wy - ey, inv = 1 / (plX * dirY - dirX * plY);
+  const tX = inv * (dirY * rx - dirX * ry), tY = inv * (-plY * rx + plX * ry);
+  if (tY < 0.2) return;
+  const scx = (VW / 2) * (1 + tX / tY);
+  const top = yH - (botU + hU - eye) * K / tY, bot = yH - (botU - eye) * K / tY, hp = bot - top, wp = hp * s.w / s.h;
+  const left = scx - wp / 2;
+  let L = lightAt(wx * TS, wy * TS); const e = eyesL(tY); if (e > L) L = e;
+  for (let x = Math.max(0, Math.floor(left)); x <= Math.min(VW - 1, Math.ceil(left + wp)); x++) {
+    let tu = ((x - left) / wp * s.w) | 0; if (tu < 0 || tu >= s.w) continue; if (flip) tu = s.w - 1 - tu;
+    for (let y = Math.max(0, Math.ceil(top)); y <= Math.min(VH - 1, Math.floor(bot)); y++) {
+      const i = y * VW + x; if (tY >= depth[i]) continue;
+      if (dither && ((x + y + ((time * 30) | 0)) & 1)) continue;
+      const m = s.d[Math.min(s.h - 1, ((y - top) / hp * s.h) | 0) * s.w + tu]; if (m === 255) continue;
+      putFP(i, x, y, m, L); depth[i] = tY;
+    }
+  }
+}
+// What frames your view: a tablecloth, the underside of a bed, a desk, the rim of a tub.
+function fpFrame(kind) {
+  const C0 = PAL32[0], C1 = PAL32[1], C2 = PAL32[2], C8 = PAL32[8], C9 = PAL32[9], C5 = PAL32[5];
+  for (let y = 0; y < VH; y++) for (let x = 0; x < VW; x++) {
+    const i = y * VW + x; let c = -1;
+    if (kind === 'cloth') {
+      const edge = 18 + Math.round(Math.abs(Math.sin(x / 9 + 0.5)) * 7);
+      if (y < edge) c = y > edge - 3 ? C2 : C1;
+      else if (x < 8 + (y >> 4) || x > VW - 9 - (y >> 4)) c = (x % 7 === 0) ? C2 : C1;
+      else if ((x > 22 && x < 30) || (x > VW - 31 && x < VW - 23)) c = y > VH - 3 ? C0 : C8;
+    } else if (kind === 'under') {
+      if (y < VH * 0.16) c = (y % 6 === 0) ? C9 : C8;
+      else if (x < 20 || x > VW - 21) c = x === 19 || x === VW - 20 ? C9 : C8;
+    } else if (kind === 'bed') {
+      const edge = Math.round(VH * 0.25) + ((x >> 2) & 1) * 3;
+      if (y < edge) c = y > edge - 4 ? C2 : ((y % 10) === 0 ? C9 : C0);
+    } else if (kind === 'desk') {
+      if (y < 22 || x < 30 || x > VW - 31) c = (x === 30 || x === VW - 31 || y === 22) ? C9 : ((y % 18 === 9 && (x < 30 || x > VW - 31)) ? C9 : C8);
+    } else if (kind === 'tub') {
+      const rim = VH - 34 + Math.round(Math.pow((x - VW / 2) / (VW / 2), 2) * 16);
+      if (y > rim) c = y < rim + 3 ? C5 : PAL32[4];
+    }
+    if (c !== -1) out[i] = c;
+  }
+}
+
+// ================================================================ HUD & messages
+const msgEl = document.getElementById('msg'), signEl = document.getElementById('sign'), promptEl = document.getElementById('prompt');
+const fadeEl = document.getElementById('fade');
+const msg = { text: '', shown: 0, t: 0, show: false };
+function say(text, secs = 2.4) { Object.assign(msg, { text, shown: 0, t: secs + text.length * 0.025, show: true }); msgEl.classList.add('show'); }
+function hideMsg() { msg.show = false; msgEl.classList.remove('show'); }
+let signT = 0;
+function showSign(name, sub) {
+  signEl.textContent = name;
+  if (sub) { const s = document.createElement('small'); s.textContent = sub; signEl.appendChild(s); }
+  signEl.classList.add('show'); signT = 2.4;
+}
+const cellsEl = document.getElementById('cells'), batEl = document.getElementById('battery'), batLbl = document.getElementById('batLbl');
+for (let i = 0; i < 10; i++) cellsEl.appendChild(document.createElement('i'));
+const heartEl = document.getElementById('heart');
+let lastPrompt = '';
+function updateHUD(dt) {
+  const n = Math.ceil(player.battery * 10 - 0.001);
+  [...cellsEl.children].forEach((c, i) => c.classList.toggle('full', i < n));
+  batEl.classList.toggle('on', player.flash);
+  batEl.classList.toggle('dead', player.dead);
+  batEl.classList.toggle('low', !player.dead && player.battery < 0.25);
+  batLbl.textContent = player.dead || (player.lampLv >= SAFE && player.battery < 1 && !player.flash) ? 'charging' : inv.battery ? '+' : '';
+  if (msg.show) {
+    msg.shown = Math.min(msg.text.length, msg.shown + dt * 60);
+    msgEl.textContent = msg.text.slice(0, msg.shown | 0);
+    msg.t -= dt; if (msg.t <= 0) hideMsg();
+  }
+  if (signT > 0) { signT -= dt; if (signT <= 0) signEl.classList.remove('show'); }
+  let p = '';
+  if (state === 'play') {
+    const k = s => touchUI ? `<b>A</b> ${s}` : `<b>[E]</b> ${s}`;
+    if (player.hidden) p = (player.hidden.kind !== 'slats' ? (touchUI ? '◀ ▶ look · ' : '←→ look · ') : '') + k('come out');
+    else if (!player.moving) {
+      const [dx, dy] = DIRS[player.dir], fx = player.tx + dx, fy = player.ty + dy;
+      const d = A.doorAt.get(fx + ',' + fy), id = A.objGrid[fy * A.w + fx];
+      if (d && d.kind !== 'stairs') p = k(d.kind === 'front' ? 'front door' : 'open the door');
+      else if (id >= 0) {
+        const o = A.objs[id], hk = HIDE[o.type];
+        if (hk) p = k(`hide ${hk === 'slats' ? 'in' : 'under'} the ${o.label}`).replace('under the bathtub', 'in the bathtub');
+        else if (o.type === 'lamp') p = o.on ? k('turn off') : o.cool > 0 ? 'bulb cooling…' : k('turn on lamp');
+        else p = k('look');
+      }
+    }
+  }
+  if (msg.show) p = '';
+  if (p !== lastPrompt) { lastPrompt = p; promptEl.innerHTML = p; promptEl.classList.toggle('show', !!p); }
+}
+function updateThreat(dt) {
+  const p = pCenter();
+  let dn = Infinity;
+  for (const g of A.ghosts) if (g.state !== 'flee' && g.delay <= 0) dn = Math.min(dn, Math.hypot(g.x - p.x, g.y - p.y));
+  threat = Math.max(0, 1 - dn / (6 * TS));
+  if (player.hidden) player.hidden.shake = dn < 24;
+  beatT -= dt;
+  if (threat > 0 && beatT <= 0) {
+    beatT = 1.15 - threat * 0.8; SFX.heart(0.3 + threat * 0.7);
+    heartEl.classList.add('beat'); setTimeout(() => heartEl.classList.remove('beat'), 120);
+  }
+  whisperT -= dt;
+  if (threat > 0.35 && whisperT <= 0) { whisperT = 0.6 + Math.random() * 1.6; SFX.whisper(threat); }
+}
+
+// ================================================================ sound
+let AC = null, muted = false;
+function ac() {
+  if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; } }
+  if (AC && AC.state === 'suspended') AC.resume();
+  return AC;
+}
+function tone(f, dur, { type = 'sine', vol = 0.12, to = null, delay = 0 } = {}) {
+  const a = AC; if (!a || muted) return;
+  const t = a.currentTime + delay, o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function noise(dur, { vol = 0.1, freq = 800, delay = 0, type = 'lowpass', q = 1 } = {}) {
+  const a = AC; if (!a || muted) return;
+  const t = a.currentTime + delay, b = a.createBuffer(1, Math.ceil(a.sampleRate * dur), a.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+  s.buffer = b; f.type = type; f.frequency.value = freq; f.Q.value = q;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.05, dur / 3)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f).connect(g).connect(a.destination); s.start(t);
+}
+const SFX = {
+  click: () => tone(2400, 0.03, { type: 'square', vol: 0.04 }),
+  fail: () => tone(150, 0.07, { type: 'square', vol: 0.05 }),
+  dead: () => tone(320, 0.35, { type: 'square', vol: 0.05, to: 70 }),
+  lamp: () => { tone(2000, 0.02, { type: 'square', vol: 0.03 }); tone(110, 0.35, { type: 'triangle', vol: 0.08 }); },
+  pop: () => noise(0.15, { vol: 0.15, freq: 3000 }),
+  heart: v => { tone(58, 0.12, { vol: 0.3 * v }); tone(52, 0.12, { vol: 0.2 * v, delay: 0.16 }); },
+  notice: () => { tone(180, 1.4, { type: 'sawtooth', vol: 0.025, to: 90 }); noise(1.2, { vol: 0.03, freq: 2400, type: 'bandpass', q: 6 }); },
+  whisper: v => noise(0.4 + Math.random() * 0.5, { vol: 0.02 + v * 0.05, freq: 1800 + Math.random() * 2400, type: 'bandpass', q: 8 }),
+  shriek: v => { tone(900, 0.45, { type: 'sawtooth', vol: 0.05 * v, to: 2600 }); noise(0.4, { vol: 0.08 * v, freq: 3500, type: 'bandpass', q: 3 }); },
+  caught: () => { tone(95, 0.9, { type: 'sawtooth', vol: 0.18, to: 40 }); tone(1300, 0.6, { type: 'sawtooth', vol: 0.07, to: 3000 }); noise(0.8, { vol: 0.25, freq: 1200 }); },
+  key: () => { tone(988, 0.12, { type: 'square', vol: 0.05 }); tone(1319, 0.3, { type: 'square', vol: 0.05, delay: 0.12 }); },
+  locked: () => tone(80, 0.15, { type: 'square', vol: 0.08 }),
+  hide: () => noise(0.14, { vol: 0.07, freq: 600 }),
+  door: () => { tone(220, 0.35, { type: 'sawtooth', vol: 0.03, to: 140 }); noise(0.2, { vol: 0.1, freq: 400, delay: 0.25 }); },
+  creak: () => tone(260, 0.8, { type: 'sawtooth', vol: 0.035, to: 120 }),
+  slam: () => { noise(0.5, { vol: 0.3, freq: 300 }); tone(55, 0.4, { vol: 0.3 }); },
+  win: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.3, { type: 'square', vol: 0.05, delay: i * 0.14 })),
+};
+
+// ================================================================ tuning panel
+const tuneEl = document.getElementById('tune'), tuneRows = document.getElementById('tuneRows');
+const fmt = v => (Math.round(v * 100) / 100).toString();
+for (const [k, label, min, max, step] of TUNE) {
+  const l = document.createElement('label');
+  l.innerHTML = `${label} <span></span><input type="range" min="${min}" max="${max}" step="${step}">`;
+  const inp = l.querySelector('input'), val = l.querySelector('span');
+  inp.value = CONFIG[k]; val.textContent = fmt(CONFIG[k]); inp.dataset.key = k;
+  inp.addEventListener('input', () => { CONFIG[k] = parseFloat(inp.value); val.textContent = fmt(CONFIG[k]); });
+  tuneRows.appendChild(l);
+}
+document.getElementById('reveal').addEventListener('change', e => { CONFIG.reveal = e.target.checked; });
+document.getElementById('tuneReset').addEventListener('click', () => {
+  Object.assign(CONFIG, DEFAULTS);
+  tuneRows.querySelectorAll('input').forEach(inp => { inp.value = CONFIG[inp.dataset.key]; inp.previousElementSibling.textContent = fmt(CONFIG[inp.dataset.key]); });
+});
+document.getElementById('tuneRestart').addEventListener('click', () => { toggleTune(); start(); });
+document.getElementById('tuneClose').addEventListener('click', () => toggleTune());
+document.getElementById('tuneBtn').addEventListener('click', () => toggleTune());
+function toggleTune() { tuneEl.hidden = !tuneEl.hidden; paused = !tuneEl.hidden; held.length = 0; setTouchDir(null); }
+
+// ================================================================ layout & loop
+const stage = document.getElementById('stage');
+function layout() {
+  const W = innerWidth, H = innerHeight, land = W > H;
+  // Phone-shaped windows get the handheld layout. Responsive design modes often don't report a touch screen.
+  const phone = isTouch || Math.min(W, H) <= 600 || (W <= 900 && H > W);
+  touchUI = phone;
+  document.body.classList.toggle('touch', phone);
+  document.body.classList.toggle('landscape', phone && land);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  let s;
+  if (!phone) {
+    setRes(240, 160);
+    s = Math.min((W - 16) / VW, (H - 16) / VH); if (s >= 2) s = Math.floor(s);
+  } else if (land) {
+    // controls either side; the screen fills the height and as much width as is left
+    const side = clamp(W * 0.24, 196, 240), aw = W - side * 2 - 24, ah = H - 28;
+    s = ah / 160;
+    setRes(clamp(Math.floor(aw / s), 176, 320), 160);
+    s = Math.min(s, aw / VW);
+  } else {
+    // screen on top filling the width, controls below; the view grows taller to fill the space
+    const padH = clamp(H * 0.34, 220, 290);
+    document.documentElement.style.setProperty('--padh', padH + 'px');
+    const aw = W - 28, ah = H - padH - 36;
+    s = aw / 176;
+    setRes(176, clamp(Math.floor(ah / s), 144, 320));
+    s = Math.min(s, ah / VH);
+  }
+  s = Math.max(1, s);
+  stage.style.width = Math.floor(VW * s) + 'px'; stage.style.height = Math.floor(VH * s) + 'px';
+  stage.style.setProperty('--s', s);
+  document.getElementById('keysLine').innerHTML = phone ? ''
+    : '<b>Arrows/WASD</b> move · <b>F</b> flashlight · <b>E/Space</b> hide, open, use<br><b>T</b> tuning panel · <b>M</b> sound';
+}
+addEventListener('resize', layout); addEventListener('orientationchange', () => setTimeout(layout, 200)); layout();
+
+function updateCamera() {
+  const p = pCenter();
+  camX = Math.max(0, Math.min(A.pw - VW, Math.round(p.x - VW / 2)));
+  camY = Math.max(0, Math.min(A.ph - VH, Math.round(p.y - VH / 2)));
+}
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!paused) {
+    time += dt;
+    if (state === 'play') {
+      playTime += dt;
+      const pc = pCenter(); [player.lampLv, player.lampSrc] = lampLevel(pc.x, pc.y);
+      updatePlayer(dt);
+      if (state === 'play') { updateBattery(dt); if (player.flash) updateBeam(); updateGhosts(dt); updateThreat(dt); }
+    } else if (state === 'caught') {
+      caughtT += dt; threat = 1;
+      if (caughtT > 1.0 && caughtT - dt <= 1.0) fadeEl.style.opacity = 1;
+      if (caughtT > 1.6) { respawn(); state = 'play'; fadeEl.style.opacity = 0; threat = 0; }
+    } else if (state === 'door') {
+      door.t += dt;
+      if (!door.swapped && door.t > 0.28) finishDoor();
+      if (door.t > 0.55) { state = 'play'; door = null; }
+    }
+    updateLamps(dt);
+    updateHUD(dt);
+  }
+  updateCamera();
+  render();
+  requestAnimationFrame(frame);
+}
+newGame();
+if (location.hash === '#debug') window.__bm = { AREAS, player, get A() { return A; }, set A(v) { A = v; }, CONFIG, inv };
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

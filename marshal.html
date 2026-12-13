@@ -35,6 +35,18 @@
   .clock { text-align: center; min-width: 110px; }
   .clock b { display: block; font-size: 1.35rem; font-variant-numeric: tabular-nums; letter-spacing: .04em; }
   .clock span { font-size: .72rem; color: #c9b78e; }
+  .vp { text-align: center; min-width: 96px; }
+  .vp b { display: block; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+  .vp b i { font-style: normal; } .vp b .b { color: #9db4ec; } .vp b .r { color: #ef9a90; }
+  .vp span { font-size: .72rem; color: #c9b78e; }
+  .ob.tog.on { background: linear-gradient(#7a5a2a, #5e441e); border-color: #4d3a10; }
+  .fightbox { margin-top: 8px; padding: 6px 8px; background: #f3e1d6; border-radius: 3px; border-left: 3px solid var(--red); font-size: .82rem; }
+  .tug { height: 8px; border-radius: 2px; margin-top: 5px; background: var(--red); overflow: hidden; }
+  .tug i { display: block; height: 100%; background: var(--blue); }
+  .wave { display: grid; grid-template-columns: 44px 1fr; gap: 6px; font-size: .8rem; padding: 4px 0; border-top: 1px dotted var(--line); }
+  .wave span { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .wave.foe b { color: var(--red-d); } .wave.done { opacity: .5; }
+  .vrow { font-size: .8rem; padding: 3px 0; display: flex; justify-content: space-between; gap: 8px; }
   .meters { display: flex; gap: 18px; flex: 1; justify-content: center; }
   .meter { width: 200px; }
   .meter .lab { display: flex; justify-content: space-between; font-size: .72rem; color: #d8c9a2; margin-bottom: 3px; }
@@ -131,7 +143,8 @@
 <div id="app">
   <header>
     <div class="brand">Marshal<small id="battleName">A battle in the hills</small></div>
-    <div class="clock"><b id="clock">14:00</b><span id="turnNo">Turn 1 of 30</span></div>
+    <div class="clock"><b id="clock">13:00</b><span id="turnNo">Turn 1 of 72</span></div>
+    <div class="vp" title="Each village scores its value for every hour it is held: one point, two for the crossroads."><b id="vp"></b><span>Village points</span></div>
     <div class="meters">
       <div class="meter blue"><div class="lab"><span>Your army's resolve</span><span id="m0t"></span></div><div class="bar"><i id="m0"></i></div></div>
       <div class="meter red"><div class="lab"><span>Enemy's resolve</span><span id="m1t"></span></div><div class="bar"><i id="m1"></i></div></div>
@@ -160,10 +173,13 @@
 
 /* ───────── Scale and time ───────── */
 const W = 3000, H = 2000, CELL = 50, GW = W / CELL, GH = H / CELL;   // metres; terrain is kept in 50 m squares
-const TICK = 5, TURN_TICKS = 120, TURNS = 30, START = 14 * 60;      // 5 s steps, 10 min turns, 14:00 to 19:00
+const TICK = 5, TURN_TICKS = 60, TURNS = 72, START = 13 * 60;       // 5 s steps, 5 min turns, 13:00 to 19:00
 const OPEN = 0, WOODS = 1, TOWN = 2, WATER = 3, BRIDGE = 4, FORD = 5;
 const DEPLOY = 800;     // how deep each army's deployment ground runs from its own edge
-const BREAK = .55;      // an army whose losses reach this index breaks
+const BREAK = .62;      // an army whose losses reach this index breaks
+const ROUND = 6;        // steps between rounds of a fight: thirty seconds
+const SET_TICKS = 36;   // three minutes standing still and a unit is set
+const VP_HOUR = 12;     // turns in an hour: a village's points are counted per hour held
 const DEG = Math.PI / 180;
 
 const EXP_NAME = ["Green", "Trained", "Veteran", "Elite"];
@@ -323,7 +339,24 @@ function makeMap(seed) {
     }
     n++;
   }
-  const map = { seed, elev, ter, road, river, roads, bridges, ford, villages, hill };
+  /*
+    Where columns come onto the field. Each army has its own end of the great road, and one of the two outer roads
+    as a flank road: the north road past the hill, or the south road that must cross the river at the bridge.
+  */
+  const edgePoint = (rd, fromEnd) => {
+    const pts = fromEnd ? rd.slice().reverse() : rd;
+    const inside = pts.find(p => p.x > 30 && p.x < W - 30 && p.y > 30 && p.y < H - 30) || pts[1];
+    const k = pts.indexOf(inside), next = pts[Math.min(k + 6, pts.length - 1)];
+    return { x: inside.x, y: inside.y, face: Math.atan2(next.y - inside.y, next.x - inside.x), path: pts.slice(k, k + 40) };
+  };
+  const swap = r() < .5;
+  const entries = [
+    { side: 0, kind: "main", ...edgePoint(roads[0], false), name: `the ${names[0]} road` },
+    { side: 1, kind: "main", ...edgePoint(roads[0], true), name: `the ${names[0]} road` },
+    { side: swap ? 1 : 0, kind: "flank", ...edgePoint(roads[2], true), name: `the ${names[2]} bridge road`, via: 2 },
+    { side: swap ? 0 : 1, kind: "flank", ...edgePoint(roads[1], true), name: `the ${names[1]} road`, via: 1 },
+  ];
+  const map = { seed, elev, ter, road, river, roads, bridges, ford, villages, hill, entries };
   map.hill.h = Math.round(elevAt(map, hill.x, hill.y));
   map.cost = { inf: costGrid(map, "inf"), cav: costGrid(map, "cav"), art: costGrid(map, "art") };
   return map;
@@ -470,6 +503,7 @@ function makeUnit(S, side, kind, name, x, y, form, exp) {
     exp: exp ?? k.exp, x, y, face: side === 0 ? 0 : Math.PI, form,
     men: k.type === "art" ? k.guns * 25 : k.men, guns: k.guns || 0, formTo: null, formT: 0,
     fatigue: 0, disorder: 0, order: { kind: "hold" }, routing: false, gone: null, hitT: -99, fbT: -99, sqT: -99, sqPrev: null,
+    setT: 0, cautious: false, fireT: -99,
   };
   u.men0 = u.men; u.guns0 = u.guns;
   u.blocks0 = k.type === "art" ? Math.ceil(u.guns / 2) : Math.max(1, Math.round(u.men / (k.type === "inf" ? 500 : 200)));
@@ -481,13 +515,17 @@ function makeUnit(S, side, kind, name, x, y, form, exp) {
 /* ───────── A battle ───────── */
 function newBattle(seed) {
   const map = makeMap(seed);
-  const S = { v: 1, seed, rs: seed ^ 0x2545F491, tick: 0, turn: 1, phase: "deploy", next: 1, units: [], melees: [], log: [], ai: {}, result: null,
-              holders: map.villages.map(() => null), fx: [] };
+  const S = { v: 2, seed, rs: seed ^ 0x2545F491, tick: 0, turn: 1, phase: "deploy", next: 1, units: [], pending: [], waves: [], fights: [], log: [], ai: {}, result: null,
+              holders: map.villages.map(() => null), vp: [0, 0], seen: [[], []], fx: [] };
   deployArmy(S, map, 0); deployArmy(S, map, 1);
   return { S, map };
 }
 
-/* Each army starts in the same order: a front line, a second line, the Guard behind, horse on the flanks, guns forward. */
+/*
+  Only the advance guard is on the field at first. The rest of each army is on the march and comes up by road:
+  the main body along the great road, a division by the flank road, and the Guard last of all.
+  A wave that is late is not lost; a road the enemy holds is a road the wave must fight its way along.
+*/
 function deployArmy(S, map, side) {
   const X = (d) => side === 0 ? d : W - d, gen = SIDES[side].generals.slice(), jit = () => (rand(S) - .5) * 70;
   for (let i = gen.length - 1; i > 0; i--) { const j = Math.floor(rand(S) * (i + 1)); [gen[i], gen[j]] = [gen[j], gen[i]]; }
@@ -496,21 +534,50 @@ function deployArmy(S, map, side) {
     let y = lerp(top, bot, f) + jit();
     return snap(map, type, x, y, side);
   };
-  const ord = ["1st", "2nd", "3rd", "4th", "5th"];
-  const add = (kind, name, d, f, form, exp) => { const p = at(d, f, KINDS[kind].type); const u = makeUnit(S, side, kind, name, p.x, p.y, form, exp); S.units.push(u); return u; };
-  const list = [
-    ["line", `${ord[0]} Brigade (${gen[0]})`, 700, .22, "line", 2], ["line", `${ord[1]} Brigade (${gen[1]})`, 700, .5, "line", 2],
-    ["line", `${ord[2]} Brigade (${gen[2]})`, 700, .78, "line", 1], ["line", `${ord[3]} Brigade (${gen[3]})`, 480, .36, "column", 1],
-    ["militia", `Militia Brigade (${gen[4]})`, 480, .64, "column", 0], ["guard", `Guard Grenadiers (${gen[5]})`, 290, .5, "column", 3],
-    ["light", `Hussars (${gen[6]})`, 600, .04, "line"], ["light", `Chasseurs (${gen[7]})`, 600, .97, "line"],
-    ["heavy", `Cuirassiers (${gen[8]})`, 330, .74, "column"],
-    ["foot12", `12-pdr Battery (${gen[9]})`, 830, .5, "unlimbered"], ["foot6", `6-pdr Battery (${gen[10]})`, 810, .3, "unlimbered"],
-    ["foot6", `6-pdr Battery (${gen[11]})`, 810, .7, "unlimbered"],
-  ];
-  for (const [kind, name, d, f, form, exp] of list) {
-    const u = add(kind, name, d, f, form, exp);
+  const main = map.entries.find(e => e.side === side && e.kind === "main"), flank = map.entries.find(e => e.side === side && e.kind === "flank");
+  const mk = (kind, name, form, exp) => {
+    const u = makeUnit(S, side, kind, name, 0, 0, form, exp);
     u.short = kind === "line" ? name.split(" ")[0] : KINDS[kind].short;
     if (name.startsWith("Chasseurs")) u.short = "Chass.";
+    return u;
+  };
+  // The advance guard, placed on the field.
+  for (const [kind, name, d, f, form, exp] of [
+    ["line", `1st Brigade (${gen[0]})`, 700, .3, "line", 2], ["line", `2nd Brigade (${gen[1]})`, 700, .7, "line", 2],
+    ["light", `Hussars (${gen[6]})`, 560, .5, "line"], ["foot6", `6-pdr Battery (${gen[10]})`, 760, .5, "unlimbered"],
+  ]) {
+    const u = mk(kind, name, form, exp), p = at(d, f, u.type);
+    u.x = u.px = p.x; u.y = u.py = p.y;
+    S.units.push(u);
+  }
+  // The rest, on the march. Times are in turns from 13:00, and shift a little from battle to battle.
+  const R = (a, b) => Math.round(a + rand(S) * (b - a));
+  const waves = [
+    { name: `${gen[2]}'s division`, entry: main, turn: R(6, 9), units: [["line", `3rd Brigade (${gen[2]})`, "column", 1], ["foot12", `12-pdr Battery (${gen[9]})`, "limbered"], ["heavy", `Cuirassiers (${gen[8]})`, "column"]] },
+    { name: `${gen[3]}'s division`, entry: flank, turn: R(16, 26), units: [["line", `4th Brigade (${gen[3]})`, "column", 1], ["militia", `Militia Brigade (${gen[4]})`, "column", 0], ["light", `Chasseurs (${gen[7]})`, "column"], ["foot6", `6-pdr Battery (${gen[11]})`, "limbered"]] },
+    { name: "the Guard", entry: main, turn: R(30, 38), units: [["guard", `Guard Grenadiers (${gen[5]})`, "column", 3]] },
+  ];
+  for (const w of waves) {
+    const ids = [];
+    for (const [kind, name, form, exp] of w.units) { const u = mk(kind, name, form, exp); S.pending.push({ u, at: (w.turn - 1) * TURN_TICKS, entry: map.entries.indexOf(w.entry) }); ids.push(u.id); }
+    S.waves.push({ side, name: w.name, entry: map.entries.indexOf(w.entry), turn: w.turn, ids, arrived: false });
+  }
+}
+/* Columns on the march come onto the field one at a time, when the road ahead of them is clear of their own men. */
+function arrivals(S, map) {
+  for (const p of S.pending.slice()) {
+    if (S.tick < p.at) continue;
+    const e = map.entries[p.entry];
+    if (S.units.some(f => !f.gone && f.side === p.u.side && hyp(f.x - e.x, f.y - e.y) < 75)) continue;
+    const u = p.u;
+    u.x = u.px = e.x; u.y = u.py = e.y; u.face = u.pf = e.face;
+    S.units.push(u); S.pending.splice(S.pending.indexOf(p), 1);
+    // March on down the road, clear of the edge.
+    const along = e.path[Math.min(e.path.length - 1, 14)];
+    u.order = { kind: "move", path: findPath(map, u.type, u.x, u.y, along.x, along.y), i: 0, face: null, to: along };
+    const w = S.waves.find(w => w.ids.includes(u.id));
+    if (w && !w.arrived) { w.arrived = true; log(S, u.side, `${w.name[0].toUpperCase() + w.name.slice(1)} comes up by ${e.name}.`); }
+    const P = S.ai[u.side]; if (P && !P.assault && u.type === "inf" && u.kind !== "guard") P.main.push(u.id);
   }
 }
 /* The nearest ground a unit may stand on: no water, and no woods for guns. */
@@ -543,17 +610,25 @@ function orderForm(S, u, form) {
   u.formTo = form; u.formT = formTicks(u, form);
   if (form !== "square") u.sqPrev = null;
 }
+/* A unit in a fight is pinned: the only order it will take is to fall back out of it. */
+const fightOf = (S, u) => S.fights.find(f => f.m[u.side].includes(u.id));
 function orderMove(S, map, u, x, y, face = null, fallback = false) {
   if (u.gone || u.routing) return;
+  if (!fallback && fightOf(S, u)) return;
   const p = snap(map, u.type, x, y);
   u.order = { kind: fallback ? "fallback" : "move", path: findPath(map, u.type, u.x, u.y, p.x, p.y), i: 0, face, to: p };
 }
 function orderAttack(S, u, target, mode) {
-  if (u.gone || u.routing || !target || target.gone || target.side === u.side) return;
+  if (u.gone || u.routing || !target || target.gone || target.side === u.side || fightOf(S, u)) return;
   mode = mode || defaultMode(u);
   u.order = { kind: "attack", target: target.id, mode, path: null, i: 0, repath: 0 };
 }
-function orderHold(S, u, face = null) { if (!u.gone && !u.routing) u.order = { kind: "hold", face }; }
+function orderHold(S, u, face = null) { if (!u.gone && !u.routing && !fightOf(S, u)) u.order = { kind: "hold", face }; }
+/* Stay behind a friend, and go in to help when its fight turns against it. */
+function orderSupport(S, u, friend) {
+  if (u.gone || u.routing || u.type === "art" || !friend || friend === u || friend.side !== u.side || fightOf(S, u)) return;
+  u.order = { kind: "support", target: friend.id, path: null, i: 0, repath: 0 };
+}
 /* What a right-click on an enemy means for this unit. */
 function defaultMode(u) { return u.type === "cav" ? "charge" : u.type === "art" ? "bombard" : u.form === "column" ? "assault" : "engage"; }
 
@@ -597,16 +672,20 @@ function walk(S, map, u, o, keepFace, mul, allow) {
     else { u.x += dx / dd * budget; u.y += dy / dd * budget; budget = 0; }
   }
   // Water stops anyone but at a bridge or a ford; an enemy stops anyone not ordered into it.
-  const hard = map.ter[cellAt(u.x, u.y)] === WATER;
+  const cellNow = map.ter[cellAt(u.x, u.y)], hard = cellNow === WATER;
   const L = layout(u);
-  const blocked = S.units.some(e => !e.gone && e.side !== u.side && e.id !== allow && !e.routing && distTo(u.x, u.y, e) < L.hd + 16);
+  // An enemy in the way stops a unit going nearer it, never going away from it.
+  const blocked = S.units.some(e => !e.gone && e.side !== u.side && e.id !== allow && !e.routing && distTo(u.x, u.y, e) < L.hd + 16 && distTo(u.x, u.y, e) < distTo(x0, y0, e));
   if (hard || blocked) { u.x = x0; u.y = y0; return false; }
   u.moved = hyp(u.x - x0, u.y - y0) > .3;
+  // Men crowding over a bridge or wading a ford come off it in some disorder.
+  if (cellNow === BRIDGE || cellNow === FORD) u.disorder = Math.max(u.disorder, .35);
   return o.i >= o.path.length;
 }
 
 function moveUnit(S, map, u) {
   u.moved = false;
+  if (u.eng && u.order.kind === "fallback" && !u.routing) withdraw(S, map, u);
   if (u.eng || u.formTo) return;
   const o = u.order;
   if (u.routing) {
@@ -638,6 +717,23 @@ function moveUnit(S, map, u) {
       u.order = { kind: "hold", face: o.face };
       if (u.type === "art" && u.form === "limbered") orderForm(S, u, "unlimbered");
     }
+    return;
+  }
+  if (o.kind === "support") {
+    const f = byId(S, o.target);
+    if (!f || f.gone || f.routing) { u.order = { kind: "hold" }; return; }
+    // Its friend's fight going badly: go in on the nearest of the enemy in it.
+    const fight = fightOf(S, f);
+    if (fight && (fight.p * (f.side === 0 ? 1 : -1) < -20 || f.morale < 45)) {
+      let best = null, bd = Infinity;
+      for (const id of fight.m[1 - f.side]) { const e = byId(S, id); if (e && !e.gone && !e.routing) { const d = hyp(e.x - u.x, e.y - u.y); if (d < bd) { bd = d; best = e; } } }
+      if (best) { log(S, u.side, `${u.name} goes in to support ${f.name}.`); orderAttack(S, u, best, u.type === "cav" ? "charge" : "assault"); return; }
+    }
+    // Otherwise keep station two hundred metres behind it.
+    const spot = { x: f.x - Math.cos(f.face) * 200, y: f.y - Math.sin(f.face) * 200 };
+    if (hyp(spot.x - u.x, spot.y - u.y) < 60) { turnToward(u, f.face); return; }
+    if (!o.path || S.tick >= o.repath) { o.path = findPath(map, u.type, u.x, u.y, spot.x, spot.y); o.i = 0; o.repath = S.tick + 6; }
+    walk(S, map, u, o, false, 1, -1);
     return;
   }
   if (o.kind === "pursue") {
@@ -672,13 +768,21 @@ function moveUnit(S, map, u) {
   }
 }
 
-/* ───────── Shock: charges, assaults and melee ───────── */
+/* ───────── Shock: charges, assaults and fights ───────── */
+/* A unit that has stood its ground a few minutes has dressed its ranks and chosen its ground: it is set. */
+const isSet = (u) => u.setT >= SET_TICKS;
+/* On a bridge or in a ford, or within a few strides of one. */
+function atCrossing(map, u) {
+  for (const d of [0, 40, 80]) { const t = map.ter[cellAt(u.x - Math.cos(u.face) * d, u.y - Math.sin(u.face) * d)]; if (t === BRIDGE || t === FORD) return true; }
+  return false;
+}
 /* How hard one unit hits another, and how well that one stands, as things are now. No dice. */
 function shockValues(S, map, a, d) {
   const k = KINDS[a.kind];
   let att = Math.sqrt(a.men) * (a.type === "cav" ? k.shock : a.type === "inf" ? (a.form === "column" ? 1.3 : a.form === "line" ? .8 : .3) : .2);
   att *= a.morale / 100 * EXP_F[a.exp] * (1 - a.fatigue / 200) * (1 - a.disorder * .5);
   att *= 1 + clamp((elevAt(map, a.x, a.y) - elevAt(map, d.x, d.y)) / 40, -.2, .2);    // downhill helps
+  if (atCrossing(map, a)) att *= .55;                                                  // men coming off a bridge or out of a ford
   let df;
   if (a.type === "cav") df = d.type === "inf" ? { line: .55, column: 1.3, square: 3.6 }[d.form] : d.type === "cav" ? .75 * KINDS[d.kind].shock : d.form === "unlimbered" ? .5 : .25;
   else df = d.type === "inf" ? { line: 1, column: 1, square: .75 }[d.form] : d.type === "cav" ? 1.1 : .4;
@@ -687,6 +791,7 @@ function shockValues(S, map, a, d) {
   if (d.form !== "square" || d.formTo) df *= asp === "flank" ? .55 : asp === "rear" ? .35 : 1;
   const t = map.ter[cellAt(d.x, d.y)];
   if (t === TOWN) df *= a.type === "cav" ? 3 : 1.9; else if (t === WOODS) df *= a.type === "cav" ? 2.2 : 1.4;
+  if (isSet(d)) df *= 1.25;
   const def = Math.sqrt(d.men) * df * d.morale / 100 * EXP_F[d.exp] * (1 - d.fatigue / 250) * (1 - d.disorder * .5);
   // The last volley a steady line or square fires into men coming at it.
   let volley = 0;
@@ -694,18 +799,35 @@ function shockValues(S, map, a, d) {
   if (d.type === "art" && d.form === "unlimbered" && !d.formTo && asp === "front") volley = .25;
   return { att, def, volley, ratio: att * (1 - volley) / Math.max(1, def), aspect: asp };
 }
+/*
+  When a charge or an assault reaches its mark, only a crushing edge settles it at once: horse into a flank, or
+  into men caught changing formation. Anything less becomes a fight. A fight is a tug of war: each round its
+  pressure swings toward the side with more weight in it, and the side pushed all the way back gives way.
+  A fight can last half an hour, and both sides can feed fresh units into it, or pull their own out.
+*/
 function shock(S, map, a, d) {
-  const v = shockValues(S, map, a, d), ratio = v.ratio * (.8 + rand(S) * .45);
-  if (v.volley) applyCas(S, a, a.men * v.volley * .06, d, false, false);
+  const v = shockValues(S, map, a, d), ratio = v.ratio * (.85 + rand(S) * .3);
+  if (v.volley) applyCas(S, a, a.men * v.volley * .05, d, false, false);
   a.charging = false;
-  a.fatigue = Math.min(100, a.fatigue + (a.type === "cav" ? 22 * KINDS[a.kind].tire : 10));
-  if (a.gone) return;
-  if (ratio >= 1.4) breakUnit(S, map, a, d);
-  else if (ratio <= .8) repulse(S, map, a, d);
-  else { S.melees.push({ a: a.id, d: d.id, next: S.tick + 6 }); log(S, a.side, `${a.name} and ${d.name} are locked in a melee.`); S.fx.push({ k: "clash", x: (a.x + d.x) / 2, y: (a.y + d.y) / 2 }); }
+  a.fatigue = Math.min(100, a.fatigue + (a.type === "cav" ? 22 * KINDS[a.kind].tire : 8));
+  if (a.gone || a.routing) return;
+  if (ratio >= 2.1) return breakUnit(S, map, a, d);
+  if (ratio <= .55) return repulse(S, map, a, d);
+  joinFight(S, a, d, clamp((ratio - 1) * 30, -25, 35));
+}
+/* Puts a into the fight d is in, or starts one, giving it a push in a's favour for the weight of its arrival. */
+function joinFight(S, a, d, push) {
+  let f = fightOf(S, d) || fightOf(S, a);
+  const fresh = !f;
+  if (fresh) { f = { id: S.next++, m: [[], []], p: 0, next: S.tick + ROUND, start: S.tick, came: [] }; S.fights.push(f); }
+  for (const u of [a, d]) if (!f.m[u.side].includes(u.id)) f.m[u.side].push(u.id);
+  if (!f.came.includes(a.id)) f.came.push(a.id);
+  f.p = clamp(f.p + push * (a.side === 0 ? 1 : -1), -95, 95);
+  S.fx.push({ k: "clash", x: (a.x + d.x) / 2, y: (a.y + d.y) / 2 });
+  log(S, a.side, fresh ? `${a.name} and ${d.name} are locked in a fight.` : `${a.name} joins the fight against ${d.name}.`);
 }
 function breakUnit(S, map, a, d) {
-  unlinkMelee(S, d);
+  leaveFight(S, d);
   S.fx.push({ k: "clash", x: d.x, y: d.y });
   if (d.type === "art") {
     d.gone = "captured"; d.men = 0; d.guns = 0;
@@ -714,17 +836,17 @@ function breakUnit(S, map, a, d) {
     return;
   }
   const cav = a.type === "cav";
-  applyCas(S, d, d.men * (cav ? .14 + rand(S) * .1 : .07 + rand(S) * .06), a, false, false, true);
+  applyCas(S, d, d.men * (cav ? .12 + rand(S) * .08 : .06 + rand(S) * .05), a, false, false, true);
   if (!d.gone) startRout(S, map, d, `${d.name} breaks under the ${cav ? "charge" : "assault"} of ${a.name}!`);
   applyCas(S, a, a.men * (.02 + rand(S) * .02), d, false, false, true);
   a.disorder = Math.max(a.disorder, .5);
   a.order = cav && !d.gone ? { kind: "pursue", target: d.id, until: S.tick + 10, path: [], i: 0 } : { kind: "hold" };
 }
 function repulse(S, map, a, d) {
-  unlinkMelee(S, a);
+  leaveFight(S, a);
   const sq = d.form === "square" && a.type === "cav";
-  applyCas(S, a, a.men * (sq ? .08 + rand(S) * .07 : .05 + rand(S) * .07), d, false, false, true);
-  a.morale -= 16 + rand(S) * 10; a.disorder = .6;
+  applyCas(S, a, a.men * (sq ? .07 + rand(S) * .06 : .04 + rand(S) * .05), d, false, false, true);
+  a.morale -= 12 + rand(S) * 8; a.disorder = .6;
   applyCas(S, d, d.men * (.01 + rand(S) * .02), a, false, false, true);
   d.morale = Math.min(MORALE0[d.exp], d.morale + (sq ? 6 : 2));
   log(S, a.side, sq ? `${a.name} breaks against the squares of ${d.name}.` : `${a.name} is thrown back by ${d.name}.`);
@@ -733,18 +855,80 @@ function repulse(S, map, a, d) {
   const ang = Math.atan2(a.y - d.y, a.x - d.x), face = a.face;
   orderMove(S, map, a, a.x + Math.cos(ang) * 240, a.y + Math.sin(ang) * 240, face, a.type !== "cav");
 }
-function meleeRound(S, map, m) {
-  const a = byId(S, m.a), d = byId(S, m.d);
-  const v = shockValues(S, map, a, d), ratio = v.ratio * (.8 + rand(S) * .45);
-  applyCas(S, d, d.men * (.015 + .025 * Math.min(ratio, 2)), a, false, false);
-  applyCas(S, a, a.men * (.015 + .025 / Math.max(ratio, .5)), d, false, false);
-  a.fatigue = Math.min(100, a.fatigue + 4); d.fatigue = Math.min(100, d.fatigue + 4);
-  S.fx.push({ k: "clash", x: (a.x + d.x) / 2, y: (a.y + d.y) / 2 });
-  if (a.gone || d.gone || a.routing || d.routing) return;
-  if (ratio >= 1.25) breakUnit(S, map, a, d);
-  else if (ratio <= .8) repulse(S, map, a, d);
+/* How much weight one unit puts into a fight against the enemy nearest it there. */
+function fightWeight(S, map, f, u, o) {
+  if (f.came.includes(u.id) && u.type !== "art") {
+    const asp = aspect(o, u.x, u.y);
+    return shockValues(S, map, u, o).att * (asp === "flank" ? 1.5 : asp === "rear" ? 1.9 : 1);
+  }
+  return shockValues(S, map, o, u).def;
 }
-function unlinkMelee(S, u) { S.melees = S.melees.filter(m => m.a !== u.id && m.d !== u.id); }
+function fightRound(S, map, f) {
+  const sides = [0, 1].map(s => f.m[s].map(id => byId(S, id)).filter(u => u && !u.gone && !u.routing));
+  const wt = [0, 0];
+  for (const s of [0, 1]) for (const u of sides[s]) {
+    let o = null, od = Infinity;
+    for (const e of sides[1 - s]) { const d = hyp(e.x - u.x, e.y - u.y); if (d < od) { od = d; o = e; } }
+    if (o) wt[s] += fightWeight(S, map, f, u, o);
+  }
+  const share = wt[0] / Math.max(1e-6, wt[0] + wt[1]);
+  f.p = clamp(f.p + (share - .5) * 26 + (rand(S) - .5) * 7, -100, 100);
+  for (const s of [0, 1]) {
+    const theirs = s === 0 ? 1 - share : share, against = f.p * (s === 0 ? -1 : 1);   // against > 0: this side is being pushed back
+    for (const u of sides[s]) {
+      applyCas(S, u, u.men * (.0025 + .008 * theirs), null, false, false, true);
+      u.hitT = S.tick;
+      if (against > 0) u.morale -= against * .022 * (1.15 - .1 * u.exp);
+      else u.morale = Math.min(MORALE0[u.exp], u.morale + .3);
+      u.fatigue = Math.min(100, u.fatigue + (u.type === "cav" ? 2.2 * KINDS[u.kind].tire : 1.2));
+    }
+  }
+  const pts = [...sides[0], ...sides[1]];
+  if (pts.length) S.fx.push({ k: "clash", x: pts.reduce((a, u) => a + u.x, 0) / pts.length, y: pts.reduce((a, u) => a + u.y, 0) / pts.length });
+  if (Math.abs(f.p) >= 100) endFight(S, map, f, f.p > 0 ? 1 : 0);
+}
+/* One side has been pushed all the way back. The shaken run; the rest are driven back in disorder. */
+function endFight(S, map, f, loser) {
+  S.fights = S.fights.filter(x => x !== f);
+  const lost = f.m[loser].map(id => byId(S, id)).filter(u => u && !u.gone && !u.routing);
+  const won = f.m[1 - loser].map(id => byId(S, id)).filter(u => u && !u.gone && !u.routing);
+  const cx = won.length ? won.reduce((a, u) => a + u.x, 0) / won.length : 0, cy = won.length ? won.reduce((a, u) => a + u.y, 0) / won.length : 0;
+  for (const u of lost) {
+    if (u.morale < 40) { startRout(S, map, u, `${u.name} gives way and runs.`); continue; }
+    u.morale -= 8; u.disorder = .7;
+    log(S, u.side, `${u.name} is driven back.`);
+    const ang = won.length ? Math.atan2(u.y - cy, u.x - cx) : u.face + Math.PI;
+    u.order = { kind: "hold" };
+    orderMove(S, map, u, u.x + Math.cos(ang) * 230, u.y + Math.sin(ang) * 230, u.face, u.type !== "cav");
+  }
+  for (const u of won) {
+    u.disorder = Math.max(u.disorder, .4);
+    const run = lost.find(l => l.routing);
+    u.order = u.type === "cav" && run ? { kind: "pursue", target: run.id, until: S.tick + 8, path: [], i: 0 } : { kind: "hold" };
+  }
+}
+/* A unit leaves its fight: broken, destroyed, or pulled out. If its side has no one left there, the fight is over. */
+function leaveFight(S, u) {
+  const f = fightOf(S, u);
+  if (!f) return;
+  f.m[u.side] = f.m[u.side].filter(id => id !== u.id);
+  const left = f.m[u.side].filter(id => { const x = byId(S, id); return x && !x.gone && !x.routing; });
+  if (!left.length) {
+    S.fights = S.fights.filter(x => x !== f);
+    for (const id of f.m[1 - u.side]) { const w = byId(S, id); if (w && !w.gone && !w.routing && w.order.kind === "attack") w.order = { kind: "hold" }; }
+  }
+}
+/* Pulling a unit out of a fight in good order costs men and order, but keeps it in the battle. */
+function withdraw(S, map, u) {
+  const f = fightOf(S, u);
+  if (!f) return;
+  const against = f.p * (u.side === 0 ? -1 : 1);
+  applyCas(S, u, u.men * (.02 + Math.max(0, against) * .0004), null, false, false, true);
+  u.disorder = Math.max(u.disorder, .55); u.morale -= 4;
+  leaveFight(S, u); u.eng = false;
+  log(S, u.side, `${u.name} pulls out of the fight.`);
+}
+const unlinkMelee = leaveFight;
 
 /* ───────── Fire ───────── */
 const FIRE = { line: 1, column: .25, square: .3 };
@@ -764,8 +948,9 @@ function targetsFor(S, map, u) {
   const range = u.type === "art" ? KINDS[u.kind].range : 230;
   const arc = (u.type === "art" ? 50 : u.form === "line" ? 75 : u.form === "column" ? 35 : 181) * DEG;
   const want = u.order.kind === "attack" ? u.order.target : -1, list = [];
+  const seen = S.seen[u.side];
   for (const e of S.units) {
-    if (e.gone || e.side === u.side) continue;
+    if (e.gone || e.side === u.side || !seen.includes(e.id)) continue;
     const p = nearestOn(u.x, u.y, e), d = hyp(p.x - u.x, p.y - u.y);
     if (d > range || Math.abs(angDiff(Math.atan2(p.y - u.y, p.x - u.x), u.face)) > arc) continue;
     let s = u.type === "art" ? exposure(e, true) * (d < 300 ? 3 : 1) / (d + 100) : 1 / (d + 30);
@@ -802,7 +987,8 @@ function fire(S, map, live) {
       cas = u.guns * k.dmg * hb * (c.d < 320 ? .3 * (1 - c.d / 380) : .1 * clamp(1.2 - c.d / k.range, .15, 1));
     } else cas = u.men * FIRE[u.form] * .0012 * clamp((230 - c.d) / 170, 0, 1);
     cas *= EXP_F[u.exp] * (1 - u.fatigue / 300) * (u.morale < 35 ? .5 : u.morale < 60 ? .75 : 1) * (1 - u.disorder * .5) * (u.moved ? .4 : 1) * (u.formTo ? .3 : 1);
-    cas *= exposure(c.e, art) * cover(map, c.e, art) * (.7 + rand(S) * .6);
+    cas *= exposure(c.e, art) * cover(map, c.e, art) * (atCrossing(map, c.e) ? 1.4 : 1) * (isSet(u) ? 1.15 : 1) * (.7 + rand(S) * .6);
+    u.fireT = S.tick;
     const h = hits.get(c.e.id) || { cas: 0, art: 0, flank: false };
     h.cas += cas; h.art += art ? cas : 0; h.flank = h.flank || aspect(c.e, u.x, u.y) !== "front";
     hits.set(c.e.id, h);
@@ -816,7 +1002,7 @@ function applyCas(S, u, cas, src, art, flank, quiet) {
   if (!u || u.gone || cas <= 0) return;
   const before = u.men;
   u.men = Math.max(0, u.men - cas);
-  if (!quiet) u.morale -= cas / before * 180 * (art ? 1.4 : 1) * (flank ? 1.6 : 1) * (1.15 - .1 * u.exp);
+  if (!quiet) u.morale -= cas / before * 150 * (art ? 1.4 : 1) * (flank ? 1.6 : 1) * (1.15 - .1 * u.exp);
   u.hitT = S.tick;
   if (u.type === "art") u.guns = Math.min(u.guns, Math.ceil(u.men / 25 - .01));
   if (u.men < u.men0 * .18 || (u.type === "art" && u.guns <= 0)) {
@@ -827,7 +1013,7 @@ function applyCas(S, u, cas, src, art, flank, quiet) {
 }
 /* A unit breaking shakes those around it; the Guard breaking shakes the whole army. */
 function shaken(S, u, by) {
-  for (const f of S.units) if (!f.gone && f.side === u.side && f !== u && hyp(f.x - u.x, f.y - u.y) < 320) f.morale -= by * (1.1 - .1 * f.exp);
+  for (const f of S.units) if (!f.gone && f.side === u.side && f !== u && hyp(f.x - u.x, f.y - u.y) < 250) f.morale -= by * .7 * (1.1 - .1 * f.exp);
   if (u.kind === "guard") {
     for (const f of S.units) if (!f.gone && f.side === u.side) f.morale -= 12;
     log(S, u.side, `The Guard is broken! The whole army sees it.`);
@@ -849,8 +1035,9 @@ function morale(S, map, live) {
     if (u.gone) continue;
     const near = (r) => S.units.some(e => !e.gone && e.side !== u.side && !e.routing && hyp(e.x - u.x, e.y - u.y) < r);
     if (u.routing) {
-      if (!near(450) && S.tick - u.hitT > 6) u.morale += .3 * (.6 + .2 * u.exp);
-      if (u.morale >= 45) {
+      // Out of reach of the enemy, officers can stop the rout. Most units rally, weaker than before.
+      if (!near(350) && S.tick - u.hitT > 4) u.morale += .45 * (.6 + .2 * u.exp);
+      if (u.morale >= 38 && u.men > u.men0 * .3) {
         u.routing = false; u.disorder = .7; u.order = { kind: "hold" };
         log(S, u.side, `${u.name} rallies.`);
       }
@@ -860,18 +1047,28 @@ function morale(S, map, live) {
     if (S.tick - u.hitT > 12 && !u.eng) u.morale = Math.min(Math.max(u.morale, cap), u.morale + .07 * (1 + .25 * u.exp));
     if (u.hitT === S.tick) u.morale -= .04;
     if (u.morale < 15) { startRout(S, map, u); continue; }
-    // A wavering unit close to the enemy falls back on its own.
-    if (u.morale < 28 && !u.eng && u.order.kind !== "fallback" && S.tick - u.fbT > 36 && near(180)) {
+    // A wavering unit close to the enemy falls back on its own. A cautious one goes sooner, and pulls out of a losing fight.
+    const f = u.eng && fightOf(S, u), against = f ? f.p * (u.side === 0 ? -1 : 1) : 0;
+    const limit = u.cautious ? 45 : 28;
+    if (u.morale < limit && u.order.kind !== "fallback" && S.tick - u.fbT > 36 && (f ? u.cautious && against > 15 : near(180))) {
       u.fbT = S.tick;
       const dir = u.side === 0 ? -1 : 1;
+      if (f) u.order = { kind: "hold" };
       orderMove(S, map, u, u.x + dir * 260, u.y, u.face, true);
       log(S, u.side, `${u.name} wavers and falls back.`);
+    }
+    // Horses blown in a long melee will not stay in it.
+    if (f && u.type === "cav" && u.fatigue >= 92 && u.order.kind !== "fallback") {
+      u.order = { kind: "hold" };
+      orderMove(S, map, u, u.x + (u.side === 0 ? -1 : 1) * 300, u.y, u.face, true);
     }
     // Fatigue and order.
     if (u.eng) u.fatigue = Math.min(100, u.fatigue + .15);
     else if (u.moved) u.fatigue = Math.min(100, u.fatigue + (u.type === "cav" ? .04 : .03));
     else u.fatigue = Math.max(0, u.fatigue - (u.type === "cav" ? .12 : .08));
     u.disorder = Math.max(0, u.disorder - .012 * (1 + .3 * u.exp));
+    // Standing still to receive the enemy.
+    u.setT = u.order.kind === "hold" && !u.moved && !u.formTo && !u.eng ? u.setT + 1 : u.eng ? u.setT : 0;
   }
 }
 
@@ -904,9 +1101,10 @@ function reflexes(S, map, live) {
 /* ───────── One step of five seconds ───────── */
 function step(S, map) {
   S.fx = [];
-  const live = S.units.filter(u => !u.gone);
+  let live = S.units.filter(u => !u.gone);
   for (const u of live) { u.px = u.x; u.py = u.y; u.pf = u.face; u.eng = false; }
-  for (const m of S.melees) { const a = byId(S, m.a), d = byId(S, m.d); if (a) a.eng = true; if (d) d.eng = true; }
+  arrivals(S, map); live = S.units.filter(u => !u.gone);
+  for (const f of S.fights) for (const s of [0, 1]) for (const id of f.m[s]) { const u = byId(S, id); if (u && !u.gone && !u.routing) u.eng = true; }
   for (const u of live) if (u.formTo && --u.formT <= 0) { u.form = u.formTo; u.formTo = null; }
   reflexes(S, map, live);
   for (const u of live) if (!u.gone) moveUnit(S, map, u);
@@ -923,20 +1121,63 @@ function step(S, map) {
     if (!t || t.gone) continue;
     if (distTo(u.x, u.y, t) - layout(u).hd <= 14) { shock(S, map, u, t); u.eng = true; t.eng = true; }
   }
-  for (const m of S.melees.slice()) {
-    const a = byId(S, m.a), d = byId(S, m.d);
-    if (!a || !d || a.gone || d.gone || a.routing || d.routing) { S.melees = S.melees.filter(x => x !== m); continue; }
-    if (S.tick >= m.next) { m.next = S.tick + 6; meleeRound(S, map, m); }
+  for (const f of S.fights.slice()) {
+    for (const s of [0, 1]) f.m[s] = f.m[s].filter(id => { const u = byId(S, id); return u && !u.gone && !u.routing; });
+    if (!f.m[0].length || !f.m[1].length) { S.fights = S.fights.filter(x => x !== f); for (const id of [...f.m[0], ...f.m[1]]) { const u = byId(S, id); if (u.order.kind === "attack") u.order = { kind: "hold" }; } continue; }
+    if (S.tick >= f.next) { f.next = S.tick + ROUND; fightRound(S, map, f); }
   }
+  sight(S, map);
   fire(S, map, live);
   morale(S, map, live);
   if (S.tick % 6 === 0) holdVillages(S, map);
   S.tick++;
 }
+
+/* ───────── What each side can see ───────── */
+/*
+  A general sees what his men see. Open ground can be seen a kilometre off, farther from a height. Men in woods are
+  seen only close to; men in a village a little farther. Woods, houses and the crest of a hill block the view.
+  Powder smoke gives away anyone who has just fired, and anyone within a stone's throw is seen whatever the ground.
+*/
+function canSee(map, o, e, now) {
+  const d = hyp(e.x - o.x, e.y - o.y);
+  if (d < 140) return true;
+  const ho = elevAt(map, o.x, o.y) + 4, he = elevAt(map, e.x, e.y) + 2, te = map.ter[cellAt(e.x, e.y)];
+  let reach = 1000 + clamp((ho - he) * 18, -150, 500);
+  if (te === WOODS) reach = 160; else if (te === TOWN) reach = 380;
+  if (e.fireT >= now - 2) reach = Math.max(reach, 650);
+  if (d > reach) return false;
+  for (let s = 50; s < d - 50; s += 40) {
+    const t = s / d, x = lerp(o.x, e.x, t), y = lerp(o.y, e.y, t), c = map.ter[cellAt(x, y)];
+    if ((c === WOODS || c === TOWN) && s > 70 && d - s > 70) return false;
+    if (elevAt(map, x, y) > lerp(ho, he, t) + 1.5) return false;
+  }
+  return true;
+}
+function sight(S, map) {
+  for (const side of [0, 1]) {
+    const eyes = S.units.filter(u => !u.gone && u.side === side), seen = [];
+    for (const e of S.units) {
+      if (e.gone || e.side === side) continue;
+      if (e.eng || eyes.some(o => canSee(map, o, e, S.tick))) seen.push(e.id);
+    }
+    S.seen[side] = seen;
+  }
+}
+/*
+  A village is yours once your men walk in and no enemy is there, and it stays yours after they leave, until an
+  enemy does the same. While both sides have men in it, it is contested and does not change hands.
+  It scores for whoever holds it at the end of every turn: its value for each hour held.
+*/
+const inVillage = (v, u) => hyp(u.x - v.x, u.y - v.y) < v.r + 30;
+function villageState(S, map, k) {
+  const v = map.villages[k], here = [false, false];
+  for (const u of S.units) if (!u.gone && !u.routing && inVillage(v, u)) here[u.side] = true;
+  return { here, contested: here[0] && here[1] };
+}
 function holdVillages(S, map) {
   map.villages.forEach((v, k) => {
-    const here = [false, false];
-    for (const u of S.units) if (!u.gone && !u.routing && hyp(u.x - v.x, u.y - v.y) < v.r + 60) here[u.side] = true;
+    const { here } = villageState(S, map, k);
     if (here[0] !== here[1]) {
       const s = here[0] ? 0 : 1;
       if (S.holders[k] !== s) { S.holders[k] = s; log(S, s, `${SIDES[s].army} takes ${v.name}.`); }
@@ -948,9 +1189,10 @@ function holdVillages(S, map) {
 /* Resolve falls as men are lost and, much faster, as whole units break or leave the field. */
 function armyState(S, side) {
   let tot = 0, lost = 0, cas = 0, broke = 0, gone = 0;
+  for (const p of S.pending) if (p.u.side === side) tot += p.u.men0;   // men still on the march count toward the army's resolve
   for (const u of S.units) if (u.side === side) {
     tot += u.men0; cas += u.men0 - u.men;
-    if (u.gone) lost += u.men0; else if (u.routing) lost += u.men0 * .6;
+    if (u.gone) lost += u.men0; else if (u.routing) lost += u.men0 * .45;
     if (u.gone || u.routing) broke++;
     if (u.gone) gone++;
   }
@@ -959,18 +1201,18 @@ function armyState(S, side) {
 }
 /* Called after the last step of a turn. */
 function endTurn(S, map) {
+  map.villages.forEach((v, k) => { if (S.holders[k] != null) S.vp[S.holders[k]] += v.value / VP_HOUR; });
   S.turn++;
   const a = armyState(S, 0), b = armyState(S, 1);
   if (a.broken || b.broken || S.turn > TURNS) { S.result = judge(S, map); S.phase = "over"; }
 }
 function judge(S, map) {
-  const a = armyState(S, 0), b = armyState(S, 1), vp = [0, 0];
-  map.villages.forEach((v, k) => { if (S.holders[k] != null) vp[S.holders[k]] += v.value; });
+  const a = armyState(S, 0), b = armyState(S, 1), vp = S.vp.map(x => Math.round(x * 10) / 10);
   const base = { vp, a, b };
   if (a.broken && b.broken) return { ...base, winner: a.idx <= b.idx ? 0 : 1, kind: "both", why: "Both armies are broken. The field belongs to whoever is left standing on it." };
   if (b.broken) return { ...base, winner: 0, kind: "decisive", why: "The enemy army has broken and streams from the field." };
   if (a.broken) return { ...base, winner: 1, kind: "decisive", why: "Your army has broken. The day is lost." };
-  const score = (vp[0] - vp[1]) + (b.idx - a.idx) * 8;
+  const score = (vp[0] - vp[1]) / 2 + (b.idx - a.idx) * 8;
   if (score > .6) return { ...base, winner: 0, kind: "victory", why: "Night falls, and the field is yours." };
   if (score < -.6) return { ...base, winner: 1, kind: "victory", why: "Night falls, and the enemy holds the field." };
   return { ...base, winner: null, kind: "draw", why: "Night falls on a field neither army can claim." };
@@ -984,12 +1226,12 @@ function judge(S, map) {
   It sees only what any general on this field would see, and gives the same orders the player can.
 */
 function aiPlan(S, map, side) {
-  const me = S.units.filter(u => u.side === side && !u.gone), foe = S.units.filter(u => u.side !== side && !u.gone);
+  const me = S.units.filter(u => u.side === side && !u.gone), foe = S.units.filter(u => u.side !== side && !u.gone && S.seen[side].includes(u.id));
   const bands = [[0, 700], [700, 1300], [1300, H]];
   const str = bands.map(([a, b]) => foe.filter(u => u.y >= a && u.y < b).reduce((s, u) => s + (u.type === "art" ? u.guns * 60 : u.men), 0));
   let best = 1, bs = Infinity;
   bands.forEach(([a, b], k) => {
-    const val = str[k] * (.75 + rand(S) * .5) - (map.villages.some(v => v.y >= a && v.y < b) ? 1500 : 0);
+    const val = str[k] * (.75 + rand(S) * .5) - (map.villages.some(v => v.y >= a && v.y < b) ? 1500 : 0) - (k === 1 ? 600 : 0);
     if (val < bs) { bs = val; best = k; }
   });
   const [y0, y1] = bands[best];
@@ -997,43 +1239,80 @@ function aiPlan(S, map, side) {
   const point = vil ? { x: vil.x, y: vil.y } : { x: W / 2, y: (y0 + y1) / 2 };
   const inf = me.filter(u => u.type === "inf" && u.kind !== "guard").sort((p, q) => hyp(p.x - point.x, p.y - point.y) - hyp(q.x - point.x, q.y - point.y));
   const cut = Math.ceil(inf.length * .55);
-  return { point, band: best, main: inf.slice(0, cut).map(u => u.id), pin: inf.slice(cut).map(u => u.id), assault: false, since: S.turn, bold: rand(S) < .5 };
+  // The enemy's flank road runs through a village: put a brigade in it before their column comes up.
+  const theirFlank = map.entries.find(e => e.side !== side && e.kind === "flank");
+  const garrisonAt = theirFlank.via;
+  return { point, band: best, main: inf.slice(0, cut).map(u => u.id), pin: inf.slice(cut).map(u => u.id), assault: false, since: S.turn, bold: rand(S) < .5,
+           garrisonAt, garrison: null };
 }
 function aiTurn(S, map, side) {
   const P = S.ai[side] || (S.ai[side] = aiPlan(S, map, side));
   const me = S.units.filter(u => u.side === side && !u.gone && !u.routing);
-  const foe = S.units.filter(u => u.side !== side && !u.gone && !u.routing);
-  if (!foe.length) return;
+  const foe = S.units.filter(u => u.side !== side && !u.gone && !u.routing && S.seen[side].includes(u.id));
   const dir = side === 0 ? 1 : -1, home = (x, by) => x - dir * by;
   const mine = armyState(S, side), theirs = armyState(S, 1 - side);
-  const defend = mine.idx > .32 && mine.idx > theirs.idx + .06;
+  const defend = mine.idx > .3 && mine.idx > theirs.idx + .06;
   const nearest = (u, list = foe) => { let b = null, bd = Infinity; for (const e of list) { const d = hyp(e.x - u.x, e.y - u.y); if (d < bd) { bd = d; b = e; } } return [b, bd]; };
   const foeAt = (p, r) => foe.filter(e => hyp(e.x - p.x, e.y - p.y) < r);
   const same = (u, t, mode) => u.order.kind === "attack" && u.order.target === t.id && u.order.mode === mode;
   const cavNear = (u, r) => foe.some(e => e.type === "cav" && hyp(e.x - u.x, e.y - u.y) < r);
   const stage = { x: home(P.point.x, 550), y: P.point.y };
+  const myWaves = S.waves.filter(w => w.side === side), mainDue = Math.min(...myWaves.map(w => w.turn));
+  const busy = new Set();
 
-  // The main body is in place, or has waited long enough: go in.
+  // Pull out of fights that are lost; feed fresh men into fights that are going badly.
+  for (const f of S.fights) {
+    if (!f.m[side].length) continue;
+    const against = f.p * (side === 0 ? -1 : 1);
+    for (const id of f.m[side]) {
+      const u = byId(S, id);
+      if (u && !u.gone && !u.routing && against > 55 && u.morale < 45) { u.order = { kind: "hold" }; orderMove(S, map, u, home(u.x, 300), u.y, u.face, true); }
+    }
+    if (against > 10) {
+      const enemy = f.m[1 - side].map(id => byId(S, id)).filter(e => e && !e.gone && !e.routing);
+      const help = me.filter(u => u.type !== "art" && !u.eng && !busy.has(u.id) && u.morale > 55 && u.fatigue < 70 && u.id !== P.garrison && enemy.some(e => hyp(e.x - u.x, e.y - u.y) < 700))
+        .sort((p, q) => nearest(p, enemy)[1] - nearest(q, enemy)[1])[0];
+      if (help) { const [t] = nearest(help, enemy); if (!same(help, t, help.type === "cav" ? "charge" : "assault")) orderAttack(S, help, t, help.type === "cav" ? "charge" : "assault"); busy.add(help.id); }
+    }
+  }
+
+  // The main body is in place, or has waited long enough: go in. Never before the first division is up.
   const mainUnits = P.main.map(id => byId(S, id)).filter(u => u && !u.gone && !u.routing);
-  if (!P.assault && !defend) {
+  if (!P.assault && !defend && S.turn >= mainDue + 3) {
     const ready = mainUnits.filter(u => hyp(u.x - stage.x, u.y - stage.y) < 260).length >= Math.ceil(mainUnits.length * .6);
-    if ((ready && S.turn - P.since >= 3) || S.turn - P.since >= (P.bold ? 7 : 9)) { P.assault = true; P.assaultTurn = S.turn; }
+    if ((ready && S.turn - P.since >= 6) || S.turn - P.since >= (P.bold ? 14 : 18)) { P.assault = true; P.assaultTurn = S.turn; }
   }
   // A spent attack: choose a new point once the first has broken down.
-  if (P.assault && mainUnits.length < Math.ceil(P.main.length / 2) && S.turn - P.assaultTurn > 3) { const fresh = aiPlan(S, map, side); Object.assign(P, fresh); }
+  if (P.assault && mainUnits.length < Math.ceil(P.main.length / 2) && S.turn - P.assaultTurn > 6) { const fresh = aiPlan(S, map, side); fresh.garrison = P.garrison; Object.assign(P, fresh); }
+
+  // The garrison for the village on the enemy's flank road.
+  const gv = map.villages[P.garrisonAt];
+  let gu = P.garrison != null && byId(S, P.garrison);
+  if (!gu || gu.gone || gu.routing) {
+    const pool = me.filter(u => u.type === "inf" && u.kind !== "guard" && !u.eng && !busy.has(u.id)).sort((p, q) => hyp(p.x - gv.x, p.y - gv.y) - hyp(q.x - gv.x, q.y - gv.y));
+    gu = pool.length > 1 ? pool[0] : null;
+    P.garrison = gu ? gu.id : null;
+  }
 
   for (const u of me) {
-    if (u.eng) continue;
+    if (u.eng || busy.has(u.id)) continue;
     if (u.morale < 35) { if (u.order.kind !== "fallback" && u.order.kind !== "move") orderMove(S, map, u, home(u.x, 300), u.y, u.face, true); continue; }
     if (u.form === "square" && cavNear(u, 500)) continue;
+    if (u.order.kind === "attack" && ["assault", "charge"].includes(u.order.mode) && byId(S, u.order.target) && !byId(S, u.order.target).gone && byId(S, u.order.target).eng) continue;   // already going in to help
     const [n, nd] = nearest(u);
+
+    if (u.id === P.garrison) {
+      if (hyp(u.x - gv.x, u.y - gv.y) > gv.r * .6) { if (u.order.kind !== "move") { if (u.form !== "column" && nd > 500) orderForm(S, u, "column"); orderMove(S, map, u, gv.x, gv.y); } }
+      else { if (u.form !== "line" && !cavNear(u, 400)) orderForm(S, u, "line"); if (u.order.kind !== "hold") orderHold(S, u); }
+      continue;
+    }
 
     if (u.type === "art") {
       const range = KINDS[u.kind].range;
-      if (nd <= range * .9) { if (u.order.kind !== "hold" || u.form === "limbered") { if (u.form === "limbered") orderForm(S, u, "unlimbered"); orderHold(S, u); } continue; }
+      if (n && nd <= range * .9) { if (u.order.kind !== "hold" || u.form === "limbered") { if (u.form === "limbered") orderForm(S, u, "unlimbered"); orderHold(S, u); } continue; }
       if (u.order.kind === "move") continue;
       // Forward to a height within reach of the point of attack, or of the nearest enemy.
-      const aim = P.assault || !defend ? P.point : n;
+      const aim = P.assault || !defend || !n ? P.point : n;
       let spot = null, sh = -1;
       for (let k = 0; k < 7; k++) {
         const ang = (side === 0 ? Math.PI : 0) + (k - 3) * .22, x = clamp(aim.x + Math.cos(ang) * range * .7, 60, W - 60), y = clamp(aim.y + Math.sin(ang) * range * .7, 60, H - 60);
@@ -1042,12 +1321,12 @@ function aiTurn(S, map, side) {
         const h = elevAt(map, x, y) - (foeAt({ x, y }, 350).length ? 100 : 0);
         if (h > sh) { sh = h; spot = { x, y }; }
       }
-      if (spot) orderMove(S, map, u, spot.x, spot.y, Math.atan2(aim.y - spot.y, aim.x - spot.x));
+      if (spot && hyp(spot.x - u.x, spot.y - u.y) > 120) orderMove(S, map, u, spot.x, spot.y, Math.atan2(aim.y - spot.y, aim.x - spot.x));
       continue;
     }
 
     if (u.type === "cav") {
-      const rest = { x: home(lerp(stage.x, home(stage.x, 0), 1), 250), y: P.point.y + (u.kind === "light" ? (u.y < P.point.y ? -350 : 350) : 0) };
+      const rest = { x: home(stage.x, 250), y: P.point.y + (u.kind === "light" ? (u.y < P.point.y ? -350 : 350) : 0) };
       if (u.fatigue > 60) { if (u.order.kind !== "move" && hyp(u.x - rest.x, u.y - rest.y) > 150) orderMove(S, map, u, rest.x, rest.y); continue; }
       let best = null, bs = 0;
       for (const e of foe) {
@@ -1063,12 +1342,21 @@ function aiTurn(S, map, side) {
         if (s > bs) { bs = s; best = e; }
       }
       if (best) { if (!same(u, best, "charge")) orderAttack(S, u, best, "charge"); continue; }
-      if (u.order.kind !== "move" && hyp(u.x - rest.x, u.y - rest.y) > 200) orderMove(S, map, u, rest.x, rest.y);
+      // Light horse with nothing to charge rides forward to find the enemy.
+      const scout = u.kind === "light" && !foe.length ? { x: lerp(u.x, P.point.x, .6), y: lerp(u.y, P.point.y, .6) } : rest;
+      if (u.order.kind !== "move" && hyp(u.x - scout.x, u.y - scout.y) > 200) orderMove(S, map, u, scout.x, scout.y);
       continue;
     }
 
     // Infantry.
     const role = u.kind === "guard" ? "guard" : P.main.includes(u.id) ? "main" : "pin";
+    if (!n) {
+      // Nobody in sight: the main body to its ground, everyone else up toward the point.
+      const spot = role === "main" || role === "guard" ? stage : { x: lerp(u.x, P.point.x, .5), y: lerp(u.y, P.point.y, .5) };
+      if (u.form !== "column") orderForm(S, u, "column");
+      if (u.order.kind !== "move" && hyp(u.x - spot.x, u.y - spot.y) > 150) orderMove(S, map, u, spot.x, spot.y, side === 0 ? 0 : Math.PI);
+      continue;
+    }
     if (defend) {
       if (u.form === "column" && nd < 500) orderForm(S, u, "line");
       if (nd < 260 && !same(u, n, "engage")) orderAttack(S, u, n, "engage");
@@ -1082,6 +1370,7 @@ function aiTurn(S, map, side) {
     }
     if (role === "main" && !P.assault) {
       const k = P.main.indexOf(u.id), spot = { x: stage.x, y: clamp(stage.y + (k - (P.main.length - 1) / 2) * 170, 100, H - 100) };
+      if (nd < 300) { if (u.form !== "line" && !cavNear(u, 400)) orderForm(S, u, "line"); if (!same(u, n, "engage")) orderAttack(S, u, n, "engage"); continue; }
       if (u.form !== "column") orderForm(S, u, "column");
       if (hyp(u.x - spot.x, u.y - spot.y) > 120 && u.order.kind !== "move") orderMove(S, map, u, spot.x, spot.y, side === 0 ? 0 : Math.PI);
       continue;
@@ -1089,7 +1378,7 @@ function aiTurn(S, map, side) {
     // The assault, and the Guard once the enemy near the point is shaken or the assault has gone in.
     if (role === "guard") {
       const shaky = foeAt(P.point, 600).some(e => e.morale < 50);
-      if (!P.assault || (!shaky && S.turn - (P.assaultTurn || 99) < 3)) {
+      if (!P.assault || (!shaky && S.turn - (P.assaultTurn || 99) < 6)) {
         const back = { x: home(stage.x, 250), y: stage.y };
         if (u.form !== "column") orderForm(S, u, "column");
         if (hyp(u.x - back.x, u.y - back.y) > 150 && u.order.kind !== "move") orderMove(S, map, u, back.x, back.y);
@@ -1234,8 +1523,11 @@ function draw(f) {
     g.beginPath(); g.moveTo(dx1, fy0); g.lineTo(dx1, fy0 + H * V.s); g.stroke(); g.setLineDash([]);
   }
   drawLabels();
+  drawEntries();
+  drawGhosts();
   drawOrders(f);
-  for (const u of S.units) if (!u.gone) drawUnit(u, f);
+  for (const u of S.units) if (!u.gone && visible(u)) drawUnit(u, f);
+  drawFights(f);
   drawFx();
   drawPreview();
   drawScale();
@@ -1262,6 +1554,7 @@ function drawLabels() {
     g.fillStyle = hld == null ? "#d8c9a2" : hld === 0 ? "#34539b" : "#b0372d";
     g.beginPath(); g.moveTo(x, y - r - 22); g.lineTo(x + 15, y - r - 17); g.lineTo(x, y - r - 12); g.closePath(); g.fill(); g.stroke();
     if (v.value > 1) halo("★", x + 9, y - r - 27, "11px Georgia, serif", "#7a5a14");
+    if (villageState(S, MAP, k).contested && S.units.some(u => u.side !== PLAYER && !u.gone && visible(u) && inVillage(v, u))) halo("contested", x, y + r + 26, "italic 600 10px Georgia, serif", "#7a1a10");
   });
   const [hx, hy] = toS(MAP.hill.x, MAP.hill.y);
   halo(`▲ ${MAP.hill.h + 100} m`, hx, hy, "600 11px Georgia, serif", "#5a3d22");
@@ -1277,6 +1570,63 @@ function drawScale() {
   g.fillStyle = "rgba(241,232,208,.85)"; g.beginPath(); g.arc(nx, ny, 17, 0, 7); g.fill();
   g.fillStyle = "#2a241c"; g.beginPath(); g.moveTo(nx, ny - 13); g.lineTo(nx + 6, ny + 6); g.lineTo(nx, ny + 2); g.lineTo(nx - 6, ny + 6); g.closePath(); g.fill();
   g.font = "bold 9px Georgia, serif"; g.textAlign = "center"; g.fillText("N", nx, ny + 15);
+}
+
+/* ───────── What you can see ───────── */
+/* Enemy units out of sight are hidden. Where you last saw one, a faint mark stays for half an hour. */
+const visible = (u) => u.side === PLAYER || S.seen[PLAYER].includes(u.id) || S.phase === "over";
+const ghosts = new Map();
+function updateGhosts() {
+  for (const u of S.units) {
+    if (u.side === PLAYER) continue;
+    if (u.gone) { ghosts.delete(u.id); continue; }
+    if (visible(u)) ghosts.set(u.id, { ...u, px: u.x, py: u.y, pf: u.face, routing: false, eng: false, seenT: S.tick });
+  }
+  for (const [id, gh] of ghosts) {
+    if (visible(byId(S, id))) continue;
+    if (S.tick - gh.seenT > 360 || S.units.some(f => f.side === PLAYER && !f.gone && hyp(f.x - gh.x, f.y - gh.y) < 250)) ghosts.delete(id);
+  }
+}
+function drawGhosts() {
+  for (const [id, gh] of ghosts) {
+    if (visible(byId(S, id))) continue;
+    g.globalAlpha = .3; drawUnit(gh, 1); g.globalAlpha = 1;
+    const [x, y] = toS(gh.x, gh.y);
+    halo(`seen ${clockOf(gh.seenT)}`, x, y - layout(gh).hd * V.s - 12, "italic 10px Georgia, serif", "#7a5a50");
+  }
+}
+/* Roads where columns will come on, with the hour they are expected. Scouts give a rough hour for the enemy's. */
+function drawEntries() {
+  MAP.entries.forEach((e, k) => {
+    const due = S.waves.filter(w => w.entry === k && !w.arrived);
+    if (!due.length) return;
+    const [x, y] = toS(e.x, e.y), col = e.side === PLAYER ? "#1b2d5c" : "#7a1a10";
+    g.save(); g.translate(x, y); g.rotate(e.face);
+    g.fillStyle = col; g.globalAlpha = .85;
+    g.beginPath(); g.moveTo(26, 0); g.lineTo(6, -11); g.lineTo(6, -5); g.lineTo(-14, -5); g.lineTo(-14, 5); g.lineTo(6, 5); g.lineTo(6, 11); g.closePath(); g.fill();
+    g.restore(); g.globalAlpha = 1;
+    const ly = clamp(y + Math.sin(e.face) * 60, 20, V.h - 40);
+    due.forEach((w, i) => {
+      const when = e.side === PLAYER ? clockOf((w.turn - 1) * TURN_TICKS) : `about ${clockOf(Math.round((w.turn - 1) / 3) * 3 * TURN_TICKS)}`;
+      const text = e.side === PLAYER ? `${when} · ${w.name}` : `Enemy column, ${when}`;
+      g.font = "600 11px Georgia, serif"; const half = g.measureText(text).width / 2 + 8;
+      halo(text, clamp(x + Math.cos(e.face) * 60, half, V.w - half), ly + i * 14, "600 11px Georgia, serif", col);
+    });
+  });
+}
+/* A fight: crossed swords over the struggle, and a bar showing which way it is going. */
+function drawFights(f) {
+  for (const fight of S.fights) {
+    const us = [...fight.m[0], ...fight.m[1]].map(id => byId(S, id)).filter(u => u && !u.gone);
+    if (!us.length || !us.some(visible)) continue;
+    const x = us.reduce((a, u) => a + lerp(u.px, u.x, f), 0) / us.length, y = us.reduce((a, u) => a + lerp(u.py, u.y, f), 0) / us.length;
+    const [sx, sy] = toS(x, y), bw = 54, share = (fight.p + 100) / 200, top = sy - 46;
+    g.fillStyle = "rgba(241,232,208,.92)"; g.fillRect(sx - bw / 2 - 3, top - 15, bw + 6, 25);
+    g.strokeStyle = "#5e2d24"; g.lineWidth = 1; g.strokeRect(sx - bw / 2 - 3, top - 15, bw + 6, 25);
+    g.font = "bold 12px Georgia"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#7a1a10"; g.fillText("⚔", sx, top - 5);
+    g.fillStyle = "#b0372d"; g.fillRect(sx - bw / 2, top + 3, bw, 5);
+    g.fillStyle = "#34539b"; g.fillRect(sx - bw / 2, top + 3, bw * share, 5);
+  }
 }
 
 /* ───────── Units ───────── */
@@ -1314,7 +1664,7 @@ function drawUnit(u, f) {
       g.stroke();
     }
   }
-  if (u.eng) { const [cx, cy] = toS(x, y); g.font = "bold 13px Georgia"; g.textAlign = "center"; g.fillStyle = "#7a1a10"; g.fillText("⚔", cx, cy - L.hd * V.s - 10); }
+  if (isSet(u) && !u.routing && (chosen || hot || V.s > .5)) { const [cx, cy] = P(-L.hw - 8, 0); g.fillStyle = "#3f7d4a"; g.beginPath(); g.arc(cx, cy, 3, 0, 7); g.fill(); }
   if (V.s > .5 || chosen || hot) {
     const [lx, ly] = P(0, L.hd + 14);
     halo(u.short, lx, ly, "600 10px Georgia, serif", u.side ? "#5c1913" : "#1b2d5c");
@@ -1345,6 +1695,12 @@ function drawOrders(f) {
         if (o.mode === "engage") g.setLineDash([6, 4]); else if (o.mode === "bombard") g.setLineDash([2, 4]);
         g.stroke(); g.setLineDash([]);
         arrowHead([to[0] - Math.cos(ang) * 10, to[1] - Math.sin(ang) * 10], ang, "#a3291f");
+      }
+    } else if (o.kind === "support") {
+      const t = byId(S, o.target);
+      if (t && !t.gone) {
+        const to = toS(t.x, t.y);
+        g.beginPath(); g.moveTo(...from); g.lineTo(...to); g.lineWidth = 2; g.strokeStyle = "#3f7d4a"; g.setLineDash([2, 5]); g.stroke(); g.setLineDash([]);
       }
     } else if (o.kind === "hold" && o.face != null && strong) {
       g.strokeStyle = "#1b2d5c"; g.lineWidth = 2; g.beginPath(); g.moveTo(...from); g.lineTo(from[0] + Math.cos(o.face) * 30, from[1] + Math.sin(o.face) * 30); g.stroke();
@@ -1441,7 +1797,7 @@ function unitAt(px, py) {
   const [x, y] = toW(px, py), pad = 8 / V.s;
   let best = null, bd = Infinity;
   for (const u of S.units) {
-    if (u.gone) continue;
+    if (u.gone || !visible(u)) continue;
     const d = distTo(x, y, u);
     if (d < pad && (d < bd || (d === bd && u.side === PLAYER))) { bd = d; best = u; }
   }
@@ -1470,7 +1826,7 @@ function commandGround(wx, wy, face) {
 }
 function commandEnemy(t, mode) {
   if (S.phase !== "plan") return;
-  for (const u of mine()) orderAttack(S, u, t, mode || (aim && aim !== "fallback" ? aimMode(u) : defaultMode(u)));
+  for (const u of mine()) orderAttack(S, u, t, mode || (aim && aim !== "fallback" && aim !== "support" ? aimMode(u) : defaultMode(u)));
   aim = null; paintSide();
 }
 /* With Assault or Engage chosen, what each selected unit does: horse charges and guns fire whatever was asked. */
@@ -1485,6 +1841,13 @@ function setForm(k) {
   paintSide();
 }
 function holdAll() { if (S.phase === "plan") { for (const u of mine()) orderHold(S, u); paintSide(); } }
+function toggleCautious() {
+  if (!canCommand()) return;
+  const us = mine(), on = !us.every(u => u.cautious);
+  for (const u of us) u.cautious = on;
+  paintSide();
+}
+const setAim = (k) => { if (S.phase === "plan") { aim = aim === k ? null : k; paintSide(); } };
 
 /* ───────── Mouse and keys ───────── */
 cv.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -1495,7 +1858,8 @@ cv.addEventListener("mousedown", (e) => {
   if (e.button === 2) { if (canCommand() && mine().length) drag = { kind: "order", sx: px, sy: py, on: unitAt(px, py) }; return; }
   if (e.button !== 0) return;
   const u = unitAt(px, py);
-  if (aim && u && u.side !== PLAYER) { commandEnemy(u); return; }
+  if (aim === "support" && u && u.side === PLAYER && !sel.has(u.id)) { for (const m of mine()) orderSupport(S, m, u); aim = null; paintSide(); return; }
+  if (aim && aim !== "support" && u && u.side !== PLAYER) { commandEnemy(u); return; }
   if (S.phase === "deploy" && u && u.side === PLAYER) {
     if (!sel.has(u.id)) { if (!e.shiftKey) sel.clear(); sel.add(u.id); paintSide(); }
     drag = { kind: "unit", sx: px, sy: py, last: toW(px, py) };
@@ -1532,6 +1896,7 @@ addEventListener("mouseup", (e) => {
     const far = hyp(mouse.x - d.sx, mouse.y - d.sy) > 16;
     const [wx, wy] = toW(d.sx, d.sy);
     if (d.on && d.on.side !== PLAYER && !far) return commandEnemy(d.on);
+    if (d.on && d.on.side === PLAYER && !far && S.phase === "plan" && !sel.has(d.on.id)) { for (const m of mine()) orderSupport(S, m, d.on); aim = null; return paintSide(); }
     commandGround(wx, wy, far ? Math.atan2(mouse.y - d.sy, mouse.x - d.sx) : null);
     return;
   }
@@ -1561,9 +1926,11 @@ addEventListener("keydown", (e) => {
   if (k === " " || k === "enter") { e.preventDefault(); $("endBtn").click(); return; }
   if (k === "1" || k === "2" || k === "3") return setForm(+k - 1);
   if (k === "h") return holdAll();
-  if (k === "f" && S.phase === "plan") { aim = aim === "fallback" ? null : "fallback"; paintSide(); return; }
-  if (k === "q" && S.phase === "plan") { aim = aim === "assault" ? null : "assault"; paintSide(); return; }
-  if (k === "e" && S.phase === "plan") { aim = aim === "engage" ? null : "engage"; paintSide(); return; }
+  if (k === "f") return setAim("fallback");
+  if (k === "q") return setAim("assault");
+  if (k === "e") return setAim("engage");
+  if (k === "r") return setAim("support");
+  if (k === "c") return toggleCautious();
   if (k === "tab") {
     e.preventDefault();
     const own = S.units.filter(u => !u.gone && u.side === PLAYER);
@@ -1587,13 +1954,22 @@ const fatigueWord = (u) => u.fatigue < 25 ? "Fresh" : u.fatigue < 55 ? "Tiring" 
 function orderWord(u) {
   const o = u.order;
   if (u.routing) return "Running for the rear";
-  if (u.eng) return "In melee";
+  if (u.eng) return o.kind === "fallback" ? "Pulling out of the fight" : "In a fight";
   const t = o.target != null && byId(S, o.target);
-  return o.kind === "hold" ? (u.formTo ? `Forming ${FORM_NAME[u.formTo].toLowerCase()}` : "Holding") : o.kind === "move" ? "Marching" : o.kind === "fallback" ? "Falling back, facing the enemy"
+  return o.kind === "support" ? `Supporting ${t ? t.name : ""}` : o.kind === "hold" ? (u.formTo ? `Forming ${FORM_NAME[u.formTo].toLowerCase()}` : isSet(u) ? "Holding, set" : "Holding") : o.kind === "move" ? "Marching" : o.kind === "fallback" ? "Falling back, facing the enemy"
     : o.kind === "pursue" ? "Pursuing" : o.kind === "attack" ? `${{ assault: "Assaulting", engage: "Engaging", charge: "Charging", bombard: "Bombarding" }[o.mode]} ${t ? t.name : ""}` : "";
 }
 function bar(label, v, word, col) { return `<div class="stat"><span>${label}</span><div class="bar"><i style="width:${clamp(v, 0, 100)}%;background:${col || "var(--ink-2)"}"></i></div><em>${word}</em></div>`; }
 
+/* One line on what each order is for, shown on the buttons and in the help. */
+const ORDER_HELP = {
+  hold: "Stand and fire at anything in range. After three minutes still, the unit is set: it fights and fires better.",
+  engage: "Walk up to musket range and trade fire. It pins the enemy, wears them down, and keeps your men out of a melee.",
+  assault: "Go in with the bayonet, or charge with horse. It starts a fight. Best against shaken or tired troops.",
+  fallback: "Back away, still facing the enemy. The only way to pull a unit out of a fight. It costs some men and order.",
+  support: "Follow a friend, two hundred metres behind it. If its fight turns bad, go in to help it on your own.",
+  cautious: "Pull back on its own when shaken, before it breaks, and leave a losing fight.",
+};
 function paintSide() {
   if (!S) return;
   const us = mine(), side = $("side");
@@ -1605,11 +1981,18 @@ function paintSide() {
     html += bar(u.type === "art" ? "Guns" : "Men", u.type === "art" ? u.guns / u.guns0 * 100 : u.men / u.men0 * 100, u.type === "art" ? `${u.guns}/${u.guns0}` : Math.round(u.men).toLocaleString());
     html += bar("Morale", u.morale, moraleWord(u), u.morale >= 60 ? "#3f7d4a" : u.morale >= 35 ? "#b08a2a" : "#a3392e");
     html += bar("Fatigue", u.fatigue, fatigueWord(u), "#8a6a3a");
-    html += `<div class="order" style="margin-top:8px">${esc(orderWord(u))}${u.formTo ? ` · forming ${FORM_NAME[u.formTo].toLowerCase()}` : ` · ${FORM_NAME[u.form]}`}</div>`;
+    html += `<div class="order" style="margin-top:8px">${esc(orderWord(u))}${u.formTo ? ` · forming ${FORM_NAME[u.formTo].toLowerCase()}` : ` · ${FORM_NAME[u.form]}`}${u.cautious ? " · cautious" : ""}</div>`;
+    const f = fightOf(S, u);
+    if (f) {
+      const share = (f.p + 100) / 200, mineP = f.p * (u.side === 0 ? 1 : -1);
+      const foes = f.m[1 - u.side].map(id => byId(S, id)).filter(Boolean).map(e => esc(e.short)).join(", ");
+      const word = mineP > 40 ? "Winning" : mineP > 12 ? "Gaining ground" : mineP > -12 ? "Even" : mineP > -40 ? "Losing ground" : "Losing";
+      html += `<div class="fightbox"><b>${word}</b> against ${foes}. ${f.m[u.side].length > 1 ? `${f.m[u.side].length} of your units are in it.` : ""} Send a fresh unit in to turn it, or <b>Fall back</b> to pull out.<div class="tug"><i style="width:${share * 100}%"></i></div></div>`;
+    }
   } else if (us.length > 1) {
     html += `<h2>${us.length} units</h2><div class="sub">${us.map(u => esc(u.short)).join(", ")}</div>`;
   } else {
-    html += `<h2>${esc(SIDES[PLAYER].army)}</h2><div class="sub">${S.phase === "deploy" ? "Deploy, then begin the battle." : "Click a unit, or drag a box round several."}</div>`;
+    html += `<h2>${esc(SIDES[PLAYER].army)}</h2><div class="sub">${S.phase === "deploy" ? "Deploy your advance guard, then begin the battle." : "Click a unit, or drag a box round several."}</div>`;
   }
   if (us.length && canCommand()) {
     const types = new Set(us.map(u => u.type)), one = types.size === 1 ? [...types][0] : null;
@@ -1618,20 +2001,34 @@ function paintSide() {
     html += `<h3>Formation</h3><div class="btns${formsOf.length === 2 ? " two" : ""}">${formsOf.map((f, i) =>
       `<button class="ob${cur === f ? " on" : ""}" data-form="${i}">${FORM_NAME[f]}<kbd>${i + 1}</kbd></button>`).join("")}</div>`;
     if (S.phase === "plan") {
+      const pinned = us.some(u => fightOf(S, u)), cautious = us.every(u => u.cautious);
+      const btn = (id, k, label, key) => `<button class="ob${aim === k ? " on" : ""}" id="${id}" title="${ORDER_HELP[k]}">${label}<kbd>${key}</kbd></button>`;
       html += `<h3>Orders</h3><div class="btns">
-        <button class="ob" id="oHold">Hold<kbd>H</kbd></button>
-        <button class="ob${aim === "assault" ? " on" : ""}" id="oAssault">Assault<kbd>Q</kbd></button>
-        <button class="ob${aim === "engage" ? " on" : ""}" id="oEngage">Engage<kbd>E</kbd></button>
-        <button class="ob${aim === "fallback" ? " on" : ""}" id="oFall">Fall back<kbd>F</kbd></button></div>`;
+        ${btn("oHold", "hold", "Hold", "H")}${btn("oEngage", "engage", "Engage", "E")}${btn("oAssault", "assault", "Assault", "Q")}
+        ${btn("oFall", "fallback", "Fall back", "F")}${btn("oSupport", "support", "Support", "R")}
+        <button class="ob tog${cautious ? " on" : ""}" id="oCaut" title="${ORDER_HELP.cautious}">Cautious<kbd>C</kbd></button></div>`;
       html += `<p class="note">${aim === "fallback" ? "Right-click where to fall back to. The units keep facing the enemy."
+        : aim === "support" ? "Now click the friendly unit to support."
         : aim ? `Now click an enemy unit to ${aim}. Horse charges and guns fire whatever you choose.`
-        : `<b>Right-click</b> the ground to march there; drag while you right-click to set the way they face. <b>Right-click an enemy</b> to ${us.length === 1 ? { charge: "charge it", bombard: "bombard it", assault: "assault it with the bayonet", engage: "close to musket range and fire" }[defaultMode(us[0])] : "attack it"}.`}</p>`;
+        : pinned ? `<b>Pinned in a fight.</b> It will not march or attack elsewhere. Press <b>F</b> and right-click to pull it out, or send others in to help.`
+        : `<b>Right-click</b> the ground to march; drag to set the facing. <b>Right-click an enemy</b> to ${us.length === 1 ? { charge: "charge it", bombard: "bombard it", assault: "assault it with the bayonet", engage: "close to musket range and fire" }[defaultMode(us[0])] : "attack it"}. <b>Right-click a friend</b> to support it. Hover a button to see what it does.`}</p>`;
     } else html += `<p class="note">Drag your units anywhere in the shaded ground, or right-click to place the ones you have chosen. Drag while you right-click to turn them.</p>`;
   }
   // The roster.
-  html += `<h3>${S.phase === "deploy" ? "Your army" : "Your brigades"}</h3><div class="roster">${S.units.filter(u => u.side === PLAYER).map(u =>
-    `<button class="rrow${u.gone ? " out" : ""}${sel.has(u.id) ? " on" : ""}" data-id="${u.id}">${shapeIcon(u)}<span>${esc(u.name)}<div class="mb"><i style="width:${u.gone ? 0 : clamp(u.morale, 0, 100)}%;background:${u.routing || u.morale < 35 ? "#a3392e" : u.morale < 60 ? "#b08a2a" : "#34539b"}"></i></div></span><em>${moraleWord(u)}</em></button>`).join("")}</div>`;
-  html += `<h3>Dispatches</h3><ul id="log">${S.log.slice(-60).reverse().map(l => `<li class="s${l.side}"><span>${clockOf(l.t)}</span><b>${esc(l.text)}</b></li>`).join("") || `<li><span></span><b style="font-weight:400;color:var(--muted)">Nothing yet.</b></li>`}</ul>`;
+  html += `<h3>${S.phase === "deploy" ? "Your advance guard" : "Your brigades"}</h3><div class="roster">${S.units.filter(u => u.side === PLAYER).map(u =>
+    `<button class="rrow${u.gone ? " out" : ""}${sel.has(u.id) ? " on" : ""}" data-id="${u.id}">${shapeIcon(u)}<span>${esc(u.name)}<div class="mb"><i style="width:${u.gone ? 0 : clamp(u.morale, 0, 100)}%;background:${u.routing || u.morale < 35 ? "#a3392e" : u.morale < 60 ? "#b08a2a" : "#34539b"}"></i></div></span><em>${fightOf(S, u) ? "Fighting" : moraleWord(u)}</em></button>`).join("")}</div>`;
+  // On the march, and what the scouts say of the enemy's columns.
+  const waves = S.waves.slice().sort((p, q) => p.turn - q.turn);
+  html += `<h3>On the march</h3>${waves.map(w => {
+    const e = MAP.entries[w.entry], foe = w.side !== PLAYER;
+    const when = foe ? `~${clockOf(Math.round((w.turn - 1) / 3) * 3 * TURN_TICKS)}` : clockOf((w.turn - 1) * TURN_TICKS);
+    return `<div class="wave${foe ? " foe" : ""}${w.arrived ? " done" : ""}"><span>${w.arrived ? "Up" : when}</span><div><b>${foe ? "Enemy column" : esc(w.name[0].toUpperCase() + w.name.slice(1))}</b> by ${esc(e.name)}${foe ? "" : ` · ${w.ids.length} unit${w.ids.length > 1 ? "s" : ""}`}</div></div>`;
+  }).join("")}`;
+  html += `<h3>Villages</h3>${MAP.villages.map((v, k) => {
+    const h = S.holders[k];
+    return `<div class="vrow"><span>${v.value > 1 ? "★ " : ""}${esc(v.name)}</span><span style="color:${h == null ? "var(--muted)" : h === PLAYER ? "var(--blue)" : "var(--red)"}">${h == null ? "Nobody's" : h === PLAYER ? "Yours" : "Enemy's"} · ${v.value} an hour</span></div>`;
+  }).join("")}`;
+  html += `<h3>Dispatches</h3><ul id="log">${S.log.slice(-60).reverse().filter(l => l.side === PLAYER || l.side == null || S.phase === "over" || /takes|Guard is broken/.test(l.text) || S.units.some(u => u.side === PLAYER && l.text.includes(u.name))).map(l => `<li class="s${l.side}"><span>${clockOf(l.t)}</span><b>${esc(l.text)}</b></li>`).join("") || `<li><span></span><b style="font-weight:400;color:var(--muted)">Nothing yet.</b></li>`}</ul>`;
   side.innerHTML = html;
   side.querySelectorAll("[data-form]").forEach(b => b.onclick = () => setForm(+b.dataset.form));
   side.querySelectorAll("[data-id]").forEach(b => b.onclick = (e) => {
@@ -1640,9 +2037,11 @@ function paintSide() {
   });
   if ($("oHold")) {
     $("oHold").onclick = holdAll;
-    $("oAssault").onclick = () => { aim = aim === "assault" ? null : "assault"; paintSide(); };
-    $("oEngage").onclick = () => { aim = aim === "engage" ? null : "engage"; paintSide(); };
-    $("oFall").onclick = () => { aim = aim === "fallback" ? null : "fallback"; paintSide(); };
+    $("oAssault").onclick = () => setAim("assault");
+    $("oEngage").onclick = () => setAim("engage");
+    $("oFall").onclick = () => setAim("fallback");
+    $("oSupport").onclick = () => setAim("support");
+    $("oCaut").onclick = toggleCautious;
   }
   cv.classList.toggle("aim", !!aim);
   paintTop();
@@ -1650,34 +2049,44 @@ function paintSide() {
 function paintTop() {
   $("clock").textContent = clockOf(S.tick);
   $("turnNo").textContent = S.phase === "deploy" ? "Deployment" : `Turn ${Math.min(S.turn, TURNS)} of ${TURNS}`;
+  $("vp").innerHTML = `<i class="b">${S.vp[0].toFixed(1)}</i> – <i class="r">${S.vp[1].toFixed(1)}</i>`;
   for (const s of [0, 1]) { const a = armyState(S, s); $("m" + s).style.width = a.resolve * 100 + "%"; $("m" + s + "t").textContent = Math.round(a.resolve * 100) + "%"; }
   const b = $("endBtn");
   b.textContent = S.phase === "deploy" ? "Begin battle" : S.phase === "resolve" ? "Fighting…" : S.phase === "over" ? "Result" : "End turn";
   b.disabled = S.phase === "resolve";
   $("skipBtn").hidden = S.phase !== "resolve";
   $("banner").hidden = S.phase !== "deploy";
-  if (S.phase === "deploy") $("banner").innerHTML = "<b>Deploy your army</b> in the shaded ground. Drag units, or select and right-click to place them; press <b>1 2 3</b> for line, column or square. Then <b>Begin battle</b>.";
+  if (S.phase === "deploy") $("banner").innerHTML = "<b>Deploy your advance guard</b> in the shaded ground. The rest of the army comes up by road: see the arrows. Then <b>Begin battle</b>.";
 }
 /* What the pointer is over, and what an attack on it would likely bring. */
 function paintTip() {
   const tip = $("tip");
-  if (!hover || drag) { tip.hidden = true; return; }
+  if (drag) { tip.hidden = true; return; }
+  if (!hover) {
+    // A village under the pointer: who holds it and how holding works.
+    const [wx, wy] = toW(mouse.x, mouse.y), k = mouse.in && S ? MAP.villages.findIndex(v => hyp(wx - v.x, wy - v.y) < v.r) : -1;
+    if (k < 0) { tip.hidden = true; return; }
+    const v = MAP.villages[k], h = S.holders[k];
+    tip.innerHTML = `<b>${esc(v.name)}${v.value > 1 ? " ★" : ""}</b>${h == null ? "Nobody holds it yet." : h === PLAYER ? "Yours." : "The enemy's."} Worth ${v.value} point${v.value > 1 ? "s" : ""} for every hour held.<div class="odds" style="font-weight:400">Walk a unit in while no enemy is there and it is yours. It stays yours when they leave, until the enemy does the same. A unit inside is hard to shift: houses give cover and blunt any charge.</div>`;
+    tip.hidden = false;
+  } else {
   const u = hover, k = KINDS[u.kind];
-  let html = `<b>${esc(u.name)}</b>${k.label} · ${EXP_NAME[u.exp]}<br>${u.type === "art" ? `${u.guns} guns` : `about ${(Math.round(u.men / 50) * 50).toLocaleString()} men`} · ${FORM_NAME[u.formTo || u.form].toLowerCase()} · ${moraleWord(u).toLowerCase()} · ${fatigueWord(u).toLowerCase()}`;
+  let html = `<b>${esc(u.name)}</b>${k.label} · ${EXP_NAME[u.exp]}<br>${u.type === "art" ? `${u.guns} guns` : `about ${(Math.round(u.men / 50) * 50).toLocaleString()} men`} · ${FORM_NAME[u.formTo || u.form].toLowerCase()} · ${moraleWord(u).toLowerCase()} · ${fatigueWord(u).toLowerCase()}${isSet(u) ? " · set" : ""}`;
   const us = mine();
   if (u.side !== PLAYER && us.length && S.phase === "plan") {
-    const a = us[0], mode = aim && aim !== "fallback" ? aimMode(a) : defaultMode(a);
+    const a = us[0], mode = aim && aim !== "fallback" && aim !== "support" ? aimMode(a) : defaultMode(a);
     if (mode === "charge" || mode === "assault") {
       const v = shockValues(S, MAP, a, u), r = v.ratio;
-      const [cls, word] = r >= 1.4 ? ["good", "Likely to break them"] : r >= 1 ? ["even", "An even fight, likely a melee"] : r >= .8 ? ["even", "Risky"] : ["bad", "Likely to be thrown back"];
-      const why = u.form === "square" && a.type === "cav" ? " They are in square." : map0(u) === TOWN ? " They hold a village." : v.aspect !== "front" ? ` You would hit their ${v.aspect}.` : a.fatigue > 55 ? " Your men are tired." : "";
+      const [cls, word] = r >= 2.1 ? ["good", "Likely to break them at once"] : r >= 1.2 ? ["good", "A fight you should win"] : r >= .85 ? ["even", "An even fight"] : r > .55 ? ["bad", "A fight you will likely lose"] : ["bad", "Likely to be thrown back"];
+      const why = u.form === "square" && a.type === "cav" ? " They are in square." : map0(u) === TOWN ? " They hold a village." : atCrossing(MAP, a) ? " You are at a crossing." : isSet(u) ? " They are set and waiting." : v.aspect !== "front" ? ` You would hit their ${v.aspect}.` : a.fatigue > 55 ? " Your men are tired." : "";
       html += `<div class="odds ${cls}">${mode === "charge" ? "Charge" : "Assault"}: ${word}.${why}</div><div style="font-size:.74rem;color:var(--muted)">As things stand now. Fire on the way in and their formation when you arrive will change it.</div>`;
     } else if (mode === "bombard") {
       const d = distTo(a.x, a.y, u), range = KINDS[a.kind].range;
       html += `<div class="odds ${d <= range ? "good" : "even"}">${d <= range ? `In range (${Math.round(d)} m)${d < 320 ? ", canister" : ""}` : `Out of range: the battery will move up`}.</div>`;
     } else html += `<div class="odds even">Engage: close to musket range and fire.</div>`;
-  }
+  } else if (u.side === PLAYER && us.length && S.phase === "plan" && !sel.has(u.id)) html += `<div class="odds even">Right-click to support this unit.</div>`;
   tip.innerHTML = html; tip.hidden = false;
+  }
   const w = tip.offsetWidth, h = tip.offsetHeight;
   tip.style.left = clamp(mouse.x + 16, 4, V.w - w - 4) + "px"; tip.style.top = clamp(mouse.y + 16, 4, V.h - h - 4) + "px";
 }
@@ -1691,20 +2100,35 @@ const KEYS_HTML = `<div class="keys">
   <kbd>Click</kbd><span>Choose a unit. Drag a box to choose several; Shift adds to the choice.</span>
   <kbd>Right-click ground</kbd><span>March there. Drag while you right-click to set the way they face on arrival.</span>
   <kbd>Right-click enemy</kbd><span>Attack it: infantry in column assaults, in line engages with fire; horse charges; guns bombard.</span>
+  <kbd>Right-click friend</kbd><span>Support it: follow behind, and go in if its fight turns bad.</span>
   <kbd>1 2 3</kbd><span>Line, column, square. Guns: unlimbered or limbered. A change takes time, and green troops are slow.</span>
-  <kbd>H</kbd><span>Hold where they stand, firing on anything in range.</span>
-  <kbd>Q / E</kbd><span>Assault / Engage the next enemy you click.</span>
-  <kbd>F</kbd><span>Fall back to the next place you right-click, still facing the enemy.</span>
-  <kbd>Space</kbd><span>End the turn. Both armies' orders play out together for ten minutes.</span>
+  <kbd>H</kbd><span>${ORDER_HELP.hold}</span>
+  <kbd>E</kbd><span>Engage the next enemy you click. ${ORDER_HELP.engage}</span>
+  <kbd>Q</kbd><span>Assault the next enemy you click. ${ORDER_HELP.assault}</span>
+  <kbd>F</kbd><span>Fall back to the next place you right-click. ${ORDER_HELP.fallback}</span>
+  <kbd>R</kbd><span>Support the next friend you click. ${ORDER_HELP.support}</span>
+  <kbd>C</kbd><span>Cautious, on or off. ${ORDER_HELP.cautious}</span>
+  <kbd>Space</kbd><span>End the turn. Both armies' orders play out together for five minutes.</span>
   <kbd>Wheel · WASD · Alt-drag</kbd><span>Zoom and move the map. <kbd>0</kbd> shows the whole field. <kbd>Tab</kbd> steps through your units.</span>
 </div>`;
-const HOW_HTML = `<p><b>Line</b> fires hardest but horse rides it down. <b>Column</b> marches fast and hits hard with the bayonet, but guns tear it apart. <b>Square</b> stops any charge, and is the best target a battery could wish for. Use all three arms together: make them form square, then bring up the guns.</p>
-<p>Units that lose men lose heart. A <b>shaken</b> unit fires worse, a <b>wavering</b> one will not go forward, and a <b>routing</b> one runs and shakes everyone near it. Horses <b>blow</b> after a charge and need rest. An army breaks when enough of it has run, so you need not kill everyone.</p>`;
+const HOW_HTML = `<p><b>The day.</b> You start with an advance guard of four units. The rest of your army comes up by road through the afternoon: the arrows on the map show where and when. The enemy's columns come too, and your scouts give a rough hour. A brigade astride their road, at a bridge or in a village, can hold a whole division back.</p>
+<p><b>Fights.</b> When men close with the bayonet or horse charges home, it becomes a fight. Only a crushing edge settles it at once. The bar over a fight shows which way it is going. Units in a fight are pinned. Feed in fresh units to turn it, or fall back to pull out. The side pushed all the way back gives way.</p>
+<p><b>Ground.</b> You see only what your men see. Woods hide troops until the enemy is close, so they are the place for an ambush. A hill sees far, and hides what stands behind its crest. Men coming off a bridge or out of a ford fight at half strength. A unit that stands still for three minutes is <b>set</b>, shown by a green dot, and fights and fires better.</p>
+<p><b>Formations.</b> <b>Line</b> fires hardest, but horse rides it down. <b>Column</b> marches fast and hits hard, but guns tear it apart. <b>Square</b> stops any charge, and is the best target a battery could wish for.</p>
+<p><b>Morale.</b> Units that lose men lose heart. A <b>shaken</b> unit fires worse, a <b>wavering</b> one will not go forward, and a <b>routing</b> one runs. Most routed units rally once they are clear of the enemy, weaker than before. An army breaks when enough of it has run.</p>`;
+/* What the player knows at the start: their own columns, and the scouts' word on the enemy's. */
+function briefing() {
+  const own = S.waves.filter(w => w.side === PLAYER), flank = own.find(w => MAP.entries[w.entry].kind === "flank");
+  const foeFlank = S.waves.find(w => w.side !== PLAYER && MAP.entries[w.entry].kind === "flank");
+  const at = (w, foe) => foe ? `about ${clockOf(Math.round((w.turn - 1) / 3) * 3 * TURN_TICKS)}` : clockOf((w.turn - 1) * TURN_TICKS);
+  return `${esc(own[0].name[0].toUpperCase() + own[0].name.slice(1))} comes up the great road at ${at(own[0])}. ${esc(flank.name[0].toUpperCase() + flank.name.slice(1))} comes by ${esc(MAP.entries[flank.entry].name)} at ${at(flank)}: keep that road open. Scouts report an enemy column on ${esc(MAP.entries[foeFlank.entry].name)} at ${at(foeFlank, true)}. If you hold its way, it must fight its way through.`;
+}
 function showStart() {
   S.phase = "deploy";
   showDialog(`${CREST}<h1>Marshal</h1><p>Napoleonic battle command</p>
     <p>You command the <b>${SIDES[0].army}</b>, in blue, on the west of the field. The <b>${SIDES[1].army}</b>, in red, holds the east.</p>
-    <p><b>To win:</b> break the enemy army before nightfall at 19:00, or by then hold more of the three villages (the crossroads ★ counts double) and have lost less.</p>
+    <p><b>To win:</b> break the enemy army before nightfall at 19:00. If neither army breaks, the winner is the side with more village points and fewer losses. Each village scores a point for every hour you hold it; the crossroads ★ scores two.</p>
+    <p><b>Your plan:</b> ${briefing()}</p>
     ${HOW_HTML}
     <div class="row"><button class="go" id="dGo">Take command</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dNew">Another field</button></div>`);
   $("dGo").onclick = () => { closeDialog(); paintSide(); };
@@ -1721,7 +2145,7 @@ function showResult() {
     <table><tr><th></th><th>Your army</th><th>The enemy</th></tr>
       <tr><td>Men lost</td><td>${Math.round(a.cas).toLocaleString()}</td><td>${Math.round(b.cas).toLocaleString()}</td></tr>
       <tr><td>Units broken or gone</td><td>${a.broke}</td><td>${b.broke}</td></tr>
-      <tr><td>Villages held</td><td>${r.vp[0]}</td><td>${r.vp[1]}</td></tr>
+      <tr><td>Village points</td><td>${r.vp[0].toFixed(1)}</td><td>${r.vp[1].toFixed(1)}</td></tr>
       <tr><td>Resolve left</td><td>${Math.round(a.resolve * 100)}%</td><td>${Math.round(b.resolve * 100)}%</td></tr></table>
     <div class="row"><button class="go" id="dNew">A new battle</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dLook">Look at the field</button></div>`);
   $("dNew").onclick = () => { start((Math.random() * 2 ** 31) | 0); showStart(); };
@@ -1741,7 +2165,7 @@ $("endBtn").onclick = () => {
 $("skipBtn").onclick = () => { if (play) speed = 1e9; };
 $("speedBtn").onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; $("speedBtn").textContent = `Speed ${speed}×`; };
 $("helpBtn").onclick = showHelp;
-const SPEED_BASE = 22;   // steps a second at 1×: a ten-minute turn plays in about five seconds
+const SPEED_BASE = 15;   // steps a second at 1×: a five-minute turn plays in about four seconds
 let lastFrame = performance.now(), sideTick = 0;
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1752,6 +2176,8 @@ function frame(now) {
   if (held.has("arrowleft") || held.has("a")) V.x -= pan; if (held.has("arrowright") || held.has("d")) V.x += pan;
   if (held.has("arrowup") || held.has("w")) V.y -= pan; if (held.has("arrowdown") || held.has("s")) V.y += pan;
   let f = 1;
+  if (!play && S.phase !== "over") sight(S, MAP);
+  updateGhosts();
   if (play) {
     play.acc += dt * SPEED_BASE * Math.min(speed, 1e9);
     while (play.acc >= 1 && play.done < TURN_TICKS) { step(S, MAP); takeFx(); play.acc -= 1; play.done++; }
@@ -1773,6 +2199,7 @@ function start(seed) {
   base = buildBase(MAP); contours = buildContours(MAP); cache = null;
   sel.clear(); aim = null; hover = null; play = null;
   FX.puffs.length = FX.flashes.length = FX.balls.length = 0;
+  ghosts.clear(); sight(S, MAP);
   $("battleName").textContent = `The battle of ${MAP.villages[0].name}`;
   document.title = `Marshal · ${MAP.villages[0].name}`;
   fit(); refreshCache(true);

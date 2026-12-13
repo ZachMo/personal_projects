@@ -1,0 +1,899 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Zombie Pileup</title>
+<meta name="description" content="Lead a small pack of zombies. Pile them, throw them, dig and stomp your way into the panic room. Be fast.">
+<meta name="theme-color" content="#1d1638">
+<meta name="apple-mobile-web-app-title" content="Zombie Pileup">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="zombie-pileup-icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="zombie-pileup-icon-180.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Zombie Pileup">
+<meta property="og:description" content="Lead a small pack of zombies. Pile them, throw them, dig and stomp your way into the panic room. Be fast.">
+<meta property="og:url" content="https://zachmo.github.io/personal_projects/zombie-pileup.html">
+<style>
+  html, body { margin: 0; height: 100%; background: #0d0a16; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+'use strict';
+// Zombie Pileup, puzzle demo. One level. You lead a small pack of zombies and
+// give them five orders: CALL, PILE, THROW, DIG and STOMP.
+const HEADLESS = typeof window === 'undefined';
+const T = 48, GRAV = 1900, STEP = 1 / 60;
+const WALK = 200, ZWALK = 225, JUMP = 520, THROW_V = 950;
+const E = 0, CON = 1, DIRT = 2, GLASS = 3, BOARD = 4, CRACK = 5;
+const DIG_SECONDS = 4, DIG_CREW = 4;          // one zombie digs one tile in 4 s
+const PAR = [75, 150];                        // seconds for 3 stars, 2 stars
+const FONT = '"Marker Felt","Chalkboard SE","Comic Sans MS","Segoe Print",system-ui,sans-serif';
+const SAVE = 'zombie-pileup-demo';
+
+// ---------- level ----------
+function buildLevel() {
+  const W = 40, H = 24, g = new Uint8Array(W * H);
+  const fill = (c0, r0, c1, r1, v) => { for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) g[c + r * W] = v; };
+  fill(0, 0, W - 1, 0, CON); fill(0, 0, 0, H - 1, CON); fill(W - 1, 0, W - 1, H - 1, CON);
+  // outside: ground, a step, a terrace, the porch
+  fill(1, 21, 13, H - 1, CON); fill(5, 20, 8, 20, CON); fill(9, 18, 11, 20, CON); fill(12, 15, 13, 20, CON);
+  // the hospital is one solid block. Rooms are cut out of it.
+  fill(14, 7, W - 1, H - 1, CON);
+  fill(14, 12, 14, 14, BOARD);                      // boarded door
+  fill(15, 12, 22, 14, E); fill(20, 8, 22, 11, E);  // lobby and its open atrium
+  fill(15, 8, 19, 10, E); fill(19, 8, 19, 10, GLASS); // quarantine cell on the balcony
+  fill(23, 8, 38, 10, E); fill(27, 8, 29, 10, DIRT);  // upper hall, with a cave-in
+  fill(24, 12, 38, 14, E);                          // the ward over the panic room
+  fill(28, 16, 36, 18, E);                          // the panic room
+  fill(15, 16, 20, 18, E); fill(16, 15, 18, 15, DIRT); // the morgue under the lobby
+  fill(32, 11, 34, 11, CRACK); fill(31, 15, 33, 15, CRACK);
+  const L = { W, H, g, name: 'St. Mortis Hospital' };
+  // groups: glass and boards break as one panel. Cracked floor breaks as one slab.
+  L.gid = new Int16Array(W * H); L.groups = [null];
+  const hp = { [GLASS]: 1, [BOARD]: 2, [CRACK]: 0 };
+  for (let i = 0; i < W * H; i++) {
+    if (!(g[i] in hp) || L.gid[i]) continue;
+    const grp = { type: g[i], hp: hp[g[i]], cells: [], need: 0 }, id = L.groups.push(grp) - 1, st = [i];
+    L.gid[i] = id;
+    while (st.length) {
+      const j = st.pop(); grp.cells.push(j);
+      for (const k of [j - 1, j + 1, j - W, j + W]) if (k >= 0 && k < W * H && g[k] === grp.type && !L.gid[k]) { L.gid[k] = id; st.push(k); }
+    }
+  }
+  L.groups[L.gid[32 + 11 * W]].need = 7;
+  L.groups[L.gid[31 + 15 * W]].need = 8;
+  L.start = { x: 2.5 * T, y: 21 * T };
+  L.pack = [1.4, 1.9, 3.2, 3.8].map(c => ({ x: c * T, y: 21 * T }));
+  L.sleepers = [[15.5, 11], [16.4, 11], [17.3, 11], [15.5, 19], [19.5, 19], [20.5, 19]].map(a => ({ x: a[0] * T, y: a[1] * T }));
+  L.survivors = [29.5, 31, 34.2, 35.5].map(c => ({ x: c * T, y: 19 * T }));
+  L.room = { c0: 28, r0: 16, c1: 36, r1: 18 };
+  L.tips = [
+    [1, 4, 20, 'Your zombies follow you. Go right. Jump the step.'],
+    [5, 8, 19, 'Face the wall and press PILE. Your zombies make stairs.'],
+    [9, 11, 17, 'Zombies left below? Press CALL. They climb up to you.'],
+    [12, 13, 14, 'Boards block the door. Hold THROW to aim. Let go to throw. CALL brings the zombie back.'],
+    [15, 19, 14, 'The floor here is soft dirt. Stand on it and press DIG.'],
+    [20, 22, 14, 'This climb needs 6 zombies. Find more. One throw breaks the glass up there.'],
+    [15, 20, 18, 'CALL wakes sleeping zombies. Then PILE up to the hole.'],
+    [23, 26, 10, 'Dirt blocks the hall. Face it and press DIG. More zombies dig faster.'],
+    [30, 38, 10, 'Find the cracked floor. Stand on it and press STOMP.'],
+    [24, 38, 14, 'The panic room is under you. Find the cracks. STOMP!'],
+  ];
+  return L;
+}
+
+// ---------- state ----------
+const S = {};
+const I = { left: false, right: false };
+let touchUI = false, muted = false, best = null;
+
+function body(x, y, hw, hgt) { return { x, y, vx: 0, vy: 0, hw, hgt, ground: false, hitX: 0, dir: 1, ph: 0, lean: 0, rot: 0, hx: 0, hv: 0 }; }
+const SHIRTS = ['#c0564a', '#5a7fc0', '#c9a43c', '#8a5fb5', '#4aa58a', '#c97a3c', '#7d8a96', '#b5577f'];
+
+function startLevel() {
+  const L = buildLevel();
+  Object.assign(S, {
+    L, t: 0, started: false, won: false, endT: 0, intro: HEADLESS ? 0 : 3.2, time: 0,
+    piles: [], digs: [], pileSolid: new Uint8Array(L.W * L.H), held: null, aimT: 0, throwCd: 0, stomp: null,
+    msg: '', msgT: 0, shake: 0, parts: [], texts: [], rings: [], zoom: false, stars: 0, newBest: false,
+  });
+  S.p = body(L.start.x, L.start.y, 12, 38);
+  S.zs = [];
+  const add = (o, state) => {
+    const z = body(o.x, o.y, 10, 36);
+    z.id = S.zs.length; z.state = state; z.shirt = SHIRTS[z.id % SHIRTS.length]; z.skin = ['#93c25c', '#7fb56a', '#a3c96a'][z.id % 3];
+    z.dir = state === 'wait' ? (z.id % 2 ? 1 : -1) : 1; z.asleep = state === 'wait'; z.dazed = 0; z.delay = 0;
+    S.zs.push(z);
+  };
+  L.pack.forEach(o => add(o, 'follow')); L.sleepers.forEach(o => add(o, 'wait'));
+  S.zs.forEach((z, i) => { z.off = (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 9; });
+  S.surv = L.survivors.map((o, i) => ({ x: o.x, y: o.y, home: o.x, caught: false, i, ph: i * 1.7 }));
+  if (!S.cam) S.cam = { x: 0, y: 0, s: 1 };
+  S.cam.snap = true;
+}
+
+function tsolid(c, r) { const L = S.L; return c < 0 || r < 0 || c >= L.W || r >= L.H || L.g[c + r * L.W] !== 0; }
+function solid(c, r) { const L = S.L; if (c < 0 || r < 0 || c >= L.W || r >= L.H) return true; const i = c + r * L.W; return L.g[i] !== 0 || S.pileSolid[i] !== 0; }
+function say(text, secs) { S.msg = text; S.msgT = secs || 3; }
+function rnd(a, b) { return a + Math.random() * (b - a); }
+
+function burst(x, y, color, n, speed) {
+  for (let i = 0; i < n; i++) S.parts.push({ x, y, vx: rnd(-1, 1) * speed, vy: rnd(-1.4, .4) * speed, life: rnd(.4, .9), color, size: rnd(3, 7) });
+}
+function floatText(x, y, text, color) { S.texts.push({ x, y, text, life: 1.3, color: color || '#f3efe2' }); }
+
+// ---------- physics ----------
+// A body is a box. x is the centre, y is the feet.
+function moveBody(b, dt, onHit) {
+  b.vy = Math.min(b.vy + GRAV * dt, 1100);
+  b.hitX = 0;
+  let nx = b.x + b.vx * dt;
+  if (b.vx) {
+    const s = b.vx > 0 ? 1 : -1, c = Math.floor((nx + s * b.hw) / T);
+    const r0 = Math.floor((b.y - b.hgt) / T), r1 = Math.floor((b.y - 1) / T);
+    for (let r = r0; r <= r1; r++) if (solid(c, r) && !(onHit && onHit(c, r))) { nx = s > 0 ? c * T - b.hw - .01 : (c + 1) * T + b.hw + .01; b.hitX = s; break; }
+  }
+  b.x = nx;
+  let ny = b.y + b.vy * dt;
+  b.ground = false;
+  const c0 = Math.floor((b.x - b.hw + .5) / T), c1 = Math.floor((b.x + b.hw - .5) / T);
+  if (b.vy >= 0) {
+    const r = Math.floor(ny / T);
+    for (let c = c0; c <= c1; c++) if (solid(c, r) && !(onHit && onHit(c, r))) { ny = r * T; b.vy = 0; b.ground = true; break; }
+  } else {
+    const r = Math.floor((ny - b.hgt) / T);
+    for (let c = c0; c <= c1; c++) if (solid(c, r) && !(onHit && onHit(c, r))) { ny = (r + 1) * T + b.hgt; b.vy = 0; break; }
+  }
+  b.y = ny;
+}
+// A pile can form where a body stands. Lift the body on top.
+function unstick(b) {
+  for (let k = 0; k < 8; k++) {
+    const c = Math.floor(b.x / T), r = Math.floor((b.y - 2) / T);
+    if (!solid(c, r)) break;
+    b.y = r * T; b.vy = 0;
+  }
+}
+function clearCell(i, color) {
+  const L = S.L; L.g[i] = E; L.gid[i] = 0;
+  burst((i % L.W + .5) * T, (Math.floor(i / L.W) + .5) * T, color, 9, 220);
+}
+// A thrown zombie hits a glass or board panel. True when the panel breaks.
+function hitPanel(z, c, r) {
+  const L = S.L; if (c < 0 || r < 0 || c >= L.W || r >= L.H) return false;
+  const grp = L.groups[L.gid[c + r * L.W]];
+  if (!grp || grp.type === CRACK || z.spent) return false;
+  grp.hp--; S.shake = Math.max(S.shake, .2);
+  if (grp.hp > 0) { z.spent = true; sfx('thud'); floatText((c + .5) * T, r * T, 'CRACK!', '#e8c27a'); burst((c + .5) * T, (r + .5) * T, '#a87b4a', 6, 160); return false; }
+  for (const i of grp.cells) clearCell(i, grp.type === GLASS ? '#bfeef2' : '#a87b4a');
+  sfx(grp.type === GLASS ? 'glass' : 'smash'); floatText((c + .5) * T, r * T, 'SMASH!', '#ffe27a');
+  z.vx *= .6; return true;
+}
+
+// ---------- helpers for orders ----------
+function cellOf(b) { return [Math.floor(b.x / T), Math.floor((b.y - 1) / T)]; }
+function clearLine(x0, y0, x1, y1) {
+  const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (T / 3)) || 1;
+  for (let i = 0; i <= n; i++) if (tsolid(Math.floor((x0 + (x1 - x0) * i / n) / T), Math.floor((y0 + (y1 - y0) * i / n) / T))) return false;
+  return true;
+}
+function canReach(z) {
+  const p = S.p, ax = p.x, ay = p.y - 20, bx = z.x, by = z.y - 20;
+  return clearLine(ax, ay, bx, by) || (clearLine(ax, ay, bx, ay) && clearLine(bx, ay, bx, by)) || (clearLine(ax, ay, ax, by) && clearLine(ax, by, bx, by));
+}
+// Zombies that follow you, stand near you, and have a clear way to you.
+function ready(range) {
+  const p = S.p, d = range || 6 * T;
+  return S.zs.filter(z => z.state === 'follow' && Math.abs(z.x - p.x) < d && Math.abs(z.y - p.y) < 2.6 * T && canReach(z))
+    .sort((a, b) => Math.abs(a.x - p.x) + Math.abs(a.y - p.y) - Math.abs(b.x - p.x) - Math.abs(b.y - p.y));
+}
+function crackUnder(b) {
+  const L = S.L, [c, r] = cellOf(b);
+  for (const cc of [c, c - 1, c + 1]) { const g = L.groups[L.gid[cc + (r + 1) * L.W]]; if (g && g.type === CRACK) return g; }
+  return null;
+}
+// The ledge in front of the player: a wall, or the edge of a floor above.
+function findLedge(pc, pr, dir) {
+  for (let d = 1; d <= 2; d++) {
+    const c = pc + dir * d;
+    let r0 = -1;
+    for (let r = pr; r >= pr - 5; r--) if (tsolid(c, r)) { r0 = r; break; }
+    if (r0 < 0) continue;
+    let rt = r0;
+    while (tsolid(c, rt - 1) && pr - rt < 6) rt--;
+    if (tsolid(c, rt - 1)) { if (r0 === pr) return { tooHigh: true }; continue; }
+    let open = true;                        // room for the stairs next to the ledge
+    for (let r = rt - 1; r <= pr && open; r++) if (tsolid(c - dir, r)) open = false;
+    if (!open) continue;
+    return { c, rt, h: pr - rt + 1 };
+  }
+  return null;
+}
+function stairCells(led, pr, dir, s) {
+  const cells = [];
+  for (let i = 0; i < s; i++) {
+    const c = led.c - dir * (1 + i);
+    for (let r = pr - (s - i) + 1; r <= pr + 4; r++) { if (solid(c, r)) break; cells.push({ c, r, i }); }
+  }
+  return cells.sort((a, b) => b.r - a.r || a.i - b.i);
+}
+function pilePlan() {
+  const p = S.p; if (!p.ground) return null;
+  const [pc, pr] = cellOf(p), led = findLedge(pc, pr, p.dir);
+  if (!led || led.tooHigh) return led;
+  led.pr = pr; led.cells = stairCells(led, pr, p.dir, led.h - 1);
+  return led;
+}
+
+// ---------- orders ----------
+function begin() { if (S.intro > 0) { S.intro = 0; return false; } if (S.won) return false; S.started = true; return true; }
+
+function jump() {
+  if (!begin() || S.stomp) return;
+  const p = S.p;
+  if (p.ground) { p.vy = -JUMP * rnd(.95, 1.04); p.ground = false; p.spin = rnd(-1.6, 1.6); sfx('jump'); }
+}
+
+function cmdCall() {
+  if (!begin()) return;
+  const p = S.p, L = S.L;
+  sfx('call'); S.rings.push({ x: p.x, y: p.y - 30, life: .7 });
+  for (const pile of S.piles) {
+    const up = p.y <= pile.ledge.y + 4;
+    pile.cells.sort((a, b) => a.r - b.r).forEach((cell, k) => {
+      S.pileSolid[cell.c + cell.r * L.W] = 0;
+      const z = cell.z; z.slot = null;
+      if (up) { z.state = 'climb'; z.goal = pile.ledge; z.delay = k * .09; } else z.state = 'follow';
+    });
+    // zombies that wait at the foot of the pile climb up with it
+    if (up) for (const z of S.zs) if (z.state === 'follow' && z.y > pile.ledge.y + 4 && z.y < pile.ledge.y + 6 * T && Math.abs(z.x - pile.ledge.x) < 5 * T && clearLine((pile.cells[0].c + .5) * T, (pile.cells[0].r + .5) * T, z.x, z.y - 20)) { z.state = 'climb'; z.goal = pile.ledge; z.delay = .5 + Math.random() * .3; }
+  }
+  S.piles = []; S.digs = [];
+  if (S.held) { S.held.state = 'follow'; S.held = null; }
+  for (const z of S.zs) if (z.state === 'wait' || z.state === 'dig') { z.state = 'follow'; z.asleep = false; z.dazed = 0; }
+}
+
+function cmdPile() {
+  if (!begin()) return;
+  const led = pilePlan();
+  if (!S.p.ground) return;
+  if (!led) return say('Face a wall or a ledge first.');
+  if (led.tooHigh) return say('This wall is too high to pile.');
+  if (led.h < 2) return say('It is one step. Jump it.');
+  const team = ready(), need = led.cells.length;
+  if (team.length < need) { sfx('no'); return say('This climb needs ' + need + ' zombies. You have ' + team.length + '.'); }
+  const L = S.L, pile = { cells: led.cells, ledge: { x: (led.c + .5) * T, y: led.rt * T } };
+  led.cells.forEach((cell, k) => { const z = team[k]; cell.z = z; z.state = 'toSlot'; z.slot = cell; z.delay = k * .07; });
+  S.piles.push(pile); sfx('pile');
+}
+
+function cmdDig() {
+  if (!begin()) return;
+  const p = S.p, L = S.L, [pc, pr] = cellOf(p);
+  let job = null;
+  if (!tsolid(pc, pr) && L.g[pc + p.dir + pr * L.W] === DIRT) job = { c: pc + p.dir, r: pr, dx: p.dir, dy: 0 };
+  else if (L.g[pc + (pr + 1) * L.W] === DIRT) job = { c: pc, r: pr + 1, dx: 0, dy: 1 };
+  if (!job) return say('Nothing to dig here. Look for brown dirt.');
+  if (S.digs.some(d => d.c === job.c && d.r === job.r)) return;
+  const team = ready().slice(0, DIG_CREW);
+  if (!team.length) { sfx('no'); return say('No zombies are near you. Press CALL.'); }
+  job.hp = 1; job.crew = team;
+  team.forEach((z, k) => { z.state = 'dig'; z.job = job; z.k = k; });
+  S.digs.push(job); sfx('pile');
+}
+
+function cmdStomp() {
+  if (!begin() || S.stomp) return;
+  if (!S.p.ground) return;
+  S.stomp = { t: .55, phase: 0, count: 0, air: 0 };
+}
+
+function throwStart() {
+  if (!begin() || S.held || S.throwCd > 0 || S.stomp) return;
+  const z = ready(3 * T)[0];
+  if (!z) { sfx('no'); return say('No zombie is near enough to grab. Press CALL.'); }
+  z.state = 'held'; S.held = z; S.aimT = 0; sfx('grab');
+}
+function aimAngle() { const u = S.aimT / .85 % 2, tri = u < 1 ? u : 2 - u; return (12 + 66 * tri) * Math.PI / 180; }
+function launchPoint() {
+  const p = S.p, x = p.x + p.dir * 4; let y = p.y - 30;
+  if (solid(Math.floor(x / T), Math.floor((y - 24) / T))) y = p.y - 4;
+  return [x, y];
+}
+function throwRelease() {
+  const z = S.held; if (!z) return;
+  const p = S.p, a = aimAngle(), [x, y] = launchPoint();
+  S.held = null; S.throwCd = .25;
+  z.state = 'thrown'; z.x = x; z.y = y; z.hw = 9; z.hgt = 24; z.spent = false; z.spin = 0;
+  z.vx = p.dir * Math.cos(a) * THROW_V; z.vy = -Math.sin(a) * THROW_V;
+  p.vx -= p.dir * 90; sfx('throw');
+}
+
+// ---------- zombie brains ----------
+// Walk toward tx. Hop one-tile steps. Jump small gaps. Drop when the leader is below.
+function steer(z, tx, ty, speed, dt, noHop) {
+  const dx = tx - z.x;
+  let want = Math.abs(dx) > 5 ? Math.sign(dx) : 0;
+  if (want) z.dir = want;
+  if (z.ground && want) {
+    const fr = Math.floor((z.y - 1) / T), cs = Math.floor(z.x / T), ca = Math.floor((z.x + want * (z.hw + 4)) / T);
+    const hop = () => { z.vy = -JUMP; z.ground = false; };
+    if (solid(ca, fr)) {
+      if (!noHop && !solid(ca, fr - 1) && !solid(cs, fr - 1)) hop();
+    } else if (!solid(ca, fr + 1) && ty <= z.y + T * .6) {
+      let land = false;
+      for (let k = 1; k <= 2; k++) {
+        const c2 = ca + want * k;
+        if (solid(c2, fr)) { land = !solid(c2, fr - 1); break; }
+        if (solid(c2, fr + 1)) { land = true; break; }
+      }
+      if (land && Math.abs(dx) > T) hop(); else { want = 0; z.vx = 0; }
+    }
+  }
+  z.vx += (want * speed - z.vx) * Math.min(1, dt * 12);
+}
+function glide(z, tx, ty, speed, dt) {
+  const dx = tx - z.x, dy = ty - z.y, d = Math.hypot(dx, dy), m = speed * dt;
+  if (dx) z.dir = Math.sign(dx);
+  z.ph += dt * 14;
+  if (d <= m) { z.x = tx; z.y = ty; return true; }
+  z.x += dx / d * m; z.y += dy / d * m; return false;
+}
+
+function tickZombie(z, dt) {
+  const p = S.p, L = S.L;
+  if (z.dazed > 0) z.dazed -= dt;
+  switch (z.state) {
+    case 'follow': {
+      let tx = p.x + z.off, sp = Math.abs(p.x - z.x) > 3 * T ? ZWALK + 40 : ZWALK;
+      if (S.stomp && S.stomp.phase === 0) tx = p.x + z.off * .45;
+      steer(z, tx, p.y, sp, dt);
+      unstick(z); moveBody(z, dt); if (z.hitX) z.vx = 0;
+      break;
+    }
+    case 'wait': z.vx *= .8; unstick(z); moveBody(z, dt); break;
+    case 'dig': {
+      const j = z.job, mid = (z.k - (j.crew.length - 1) / 2);
+      const tx = j.dy ? (j.c + .5) * T + mid * 7 : (j.dx > 0 ? j.c * T : (j.c + 1) * T) - j.dx * (13 + z.k * 9);
+      steer(z, tx, z.y, ZWALK, dt, true);
+      unstick(z); moveBody(z, dt); if (z.hitX) z.vx = 0;
+      const [c, r] = cellOf(z);
+      z.working = z.ground && (j.dy ? c === j.c && r === j.r - 1 : r === j.r && Math.abs(z.x - tx) < T);
+      if (z.working) z.dir = j.dx || z.dir;
+      break;
+    }
+    case 'toSlot': {
+      if ((z.delay -= dt) > 0) { steer(z, (z.slot.c + .5) * T, z.y, ZWALK, dt); moveBody(z, dt); break; }
+      if (glide(z, (z.slot.c + .5) * T, (z.slot.r + 1) * T, 330, dt)) {
+        z.state = 'pile'; z.vx = z.vy = 0; S.pileSolid[z.slot.c + z.slot.r * L.W] = 1;
+      }
+      break;
+    }
+    case 'climb':
+      if ((z.delay -= dt) > 0) break;
+      if (glide(z, z.goal.x, z.goal.y, 300, dt)) { z.state = 'follow'; z.vx = z.vy = 0; }
+      break;
+    case 'held': z.x = p.x + p.dir * 2; z.y = p.y - 36; z.vx = z.vy = 0; z.dir = p.dir; break;
+    case 'thrown': {
+      const pre = z.vx;
+      z.spin += dt * 14 * Math.sign(pre || 1);
+      moveBody(z, dt, (c, r) => hitPanel(z, c, r));
+      if (z.hitX) { z.vx = -pre * .12; sfx('thud'); }
+      if (z.ground) {
+        z.state = 'wait'; z.dazed = 1.4; z.vx = 0; z.hw = 10; z.hgt = 36; z.spin = 0;
+        burst(z.x, z.y, '#cfc7b0', 4, 90);
+      }
+      break;
+    }
+  }
+  if (z.state !== 'pile' && z.state !== 'held') { z.ph += Math.abs(z.vx) * dt * .07; z.lean += (z.vx / 400 - z.lean) * Math.min(1, dt * 8); }
+}
+
+// ---------- one step of the game ----------
+function tick(dt) {
+  const p = S.p, L = S.L;
+  S.time += dt;
+  if (S.intro > 0) { S.intro -= dt; return; }
+  if (S.started && !S.won) S.t += dt;
+  if (S.msgT > 0) S.msgT -= dt;
+  if (S.throwCd > 0) S.throwCd -= dt;
+  if (S.shake > 0) S.shake -= dt;
+
+  // player
+  let ax = S.won || S.stomp ? 0 : (I.right ? 1 : 0) - (I.left ? 1 : 0);
+  if (ax) { p.dir = ax; S.started = true; }
+  p.vx += (ax * WALK - p.vx) * Math.min(1, dt * (p.ground ? 14 : 7));
+  const wasAir = !p.ground, fall = p.vy;
+  unstick(p); moveBody(p, dt);
+  if (p.hitX) p.vx = 0;
+  if (wasAir && p.ground) { p.hv += fall * .02; if (fall > 500) { burst(p.x, p.y, '#cfc7b0', 5, 100); sfx('land'); } }
+  if (p.ground) p.rot += (0 - p.rot) * Math.min(1, dt * 16); else p.rot += (p.spin || 0) * dt;
+  p.hv += (-p.hx * 220 - p.hv * 9 - p.vx * .4) * dt; p.hx += p.hv * dt;
+  p.ph += Math.abs(p.vx) * dt * .07; p.lean += (p.vx / 400 - p.lean) * Math.min(1, dt * 8);
+  if (S.held) S.aimT += dt;
+
+  for (const z of S.zs) tickZombie(z, dt);
+
+  // digging
+  for (const j of S.digs) {
+    const n = j.crew.filter(z => z.state === 'dig' && z.working).length;
+    j.n = n; j.hp -= n * dt / DIG_SECONDS;
+    if (n && Math.random() < dt * 14) burst((j.c + .5) * T + rnd(-12, 12), (j.r + .5) * T - j.dy * 20 - j.dx * 0, '#7a5a40', 1, 150);
+    if (n && Math.floor(S.time * 5) !== Math.floor((S.time - dt) * 5)) sfx('dig');
+    if (j.hp > 0) continue;
+    clearCell(j.c + j.r * L.W, '#7a5a40'); sfx('smash');
+    j.c += j.dx; j.r += j.dy; j.hp = 1;
+    if (L.g[j.c + j.r * L.W] !== DIRT) { j.done = true; for (const z of j.crew) if (z.state === 'dig' && z.job === j) z.state = 'follow'; }
+  }
+  S.digs = S.digs.filter(j => !j.done && j.crew.some(z => z.state === 'dig' && z.job === j));
+
+  // stomping
+  const st = S.stomp;
+  if (st) {
+    if (st.phase === 0 && (st.t -= dt) <= 0) {
+      const team = S.zs.filter(z => z.state === 'follow' && z.ground && Math.abs(z.x - p.x) < 2.2 * T && Math.abs(z.y - p.y) < T * .75);
+      for (const z of team) { z.vy = -JUMP * 1.05; z.ground = false; }
+      p.vy = -JUMP * 1.05; p.ground = false; p.spin = 0;
+      st.count = team.length + 1; st.phase = 1; sfx('jump');
+    } else if (st.phase === 1 && (st.air += dt) > .2 && p.ground) {
+      const grp = crackUnder(p);
+      S.stomp = null; sfx('stomp');
+      if (!grp) { S.shake = .15; say('Nothing cracks here. Look for cracked floor.'); }
+      else if (st.count < grp.need) {
+        S.shake = .3; sfx('no');
+        say('Weight ' + st.count + ' of ' + grp.need + '. Bring more zombies.');
+        floatText(p.x, p.y - 70, st.count + ' / ' + grp.need, '#ff8a7a');
+      } else {
+        S.shake = .6; for (const i of grp.cells) clearCell(i, '#8894a8');
+        sfx('smash'); floatText(p.x, p.y - 70, 'CRASH!', '#ffe27a');
+      }
+    }
+  }
+
+  // effects
+  for (const q of S.parts) { q.vy += 900 * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.life -= dt; }
+  S.parts = S.parts.filter(q => q.life > 0);
+  for (const q of S.texts) { q.y -= 40 * dt; q.life -= dt; }
+  S.texts = S.texts.filter(q => q.life > 0);
+  for (const q of S.rings) q.life -= dt;
+  S.rings = S.rings.filter(q => q.life > 0);
+
+  // survivors, and the win
+  const R = L.room, inRoom = b => { const [c, r] = cellOf(b); return c >= R.c0 && c <= R.c1 && r >= R.r0 && r <= R.r1; };
+  if (!S.won && (inRoom(p) || S.zs.some(z => z.state !== 'pile' && inRoom(z)))) win();
+  for (const s of S.surv) {
+    s.ph += dt * 9;
+    if (!s.caught) s.x = s.home + Math.sin(S.time * 2.3 + s.i * 2) * 10;
+    if (S.won && !s.caught && S.endT > .5 + s.i * .35) {
+      s.caught = true; burst(s.x, s.y - 30, '#a6e34b', 12, 200); sfx('chomp');
+      floatText(s.x, s.y - 60, ['CHOMP!', 'GOTCHA!', 'BRAINS!', 'NOM!'][s.i % 4], '#a6e34b');
+    }
+  }
+  if (S.won) S.endT += dt;
+}
+
+function win() {
+  S.won = true; S.endT = 0; S.held = null;
+  S.stars = S.t <= PAR[0] ? 3 : S.t <= PAR[1] ? 2 : 1;
+  S.newBest = best == null || S.t < best;
+  if (S.newBest) { best = S.t; try { localStorage.setItem(SAVE, JSON.stringify({ best })); } catch (e) {} }
+  sfx('win');
+}
+
+function fmt(t) { const m = Math.floor(t / 60), s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1); }
+function tipText() {
+  if (S.msgT > 0) return S.msg;
+  if (S.won) return '';
+  const p = S.p, [pc, pr] = cellOf(p), grp = p.ground && crackUnder(p);
+  if (grp) return 'Cracked floor. It needs weight ' + grp.need + '. You have ' + (ready(2.2 * T).length + 1) + '. Press STOMP.';
+  if (!S.started && !touchUI) return 'Move: A D or the arrow keys. Jump: Space. Your zombies follow you.';
+  for (const t of S.L.tips) if (pc >= t[0] && pc <= t[1] && pr === t[2]) return t[3];
+  return '';
+}
+
+// ---------- sound ----------
+let AC = null;
+function sfx(name) {
+  if (HEADLESS || muted || !AC) return;
+  const beep = (f0, f1, dur, type, vol, delay) => {
+    const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + (delay || 0);
+    o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+    o.connect(g).connect(AC.destination); o.start(t); o.stop(t + dur);
+  };
+  switch (name) {
+    case 'jump': beep(260, 520, .12, 'square', .05); break;
+    case 'land': beep(120, 60, .1, 'sine', .12); break;
+    case 'call': beep(700, 1100, .12, 'sine', .1); beep(1100, 800, .16, 'sine', .1, .12); break;
+    case 'pile': beep(180, 240, .1, 'sawtooth', .05); beep(240, 320, .1, 'sawtooth', .05, .09); break;
+    case 'grab': beep(300, 200, .08, 'square', .05); break;
+    case 'throw': beep(500, 160, .2, 'sawtooth', .06); break;
+    case 'thud': beep(140, 50, .15, 'sine', .16); break;
+    case 'glass': beep(2400, 900, .25, 'triangle', .1); beep(3100, 1400, .2, 'square', .04, .03); break;
+    case 'smash': beep(200, 40, .3, 'sawtooth', .14); break;
+    case 'dig': beep(rnd(90, 150), 60, .06, 'square', .04); break;
+    case 'stomp': beep(90, 30, .3, 'sine', .25); break;
+    case 'no': beep(180, 120, .18, 'square', .05); break;
+    case 'chomp': beep(400, 90, .14, 'sawtooth', .08); break;
+    case 'win': [392, 523, 659, 784].forEach((f, i) => beep(f, f, .22, 'triangle', .09, i * .12)); break;
+  }
+}
+
+if (HEADLESS) {
+  startLevel();
+  module.exports = { S, I, T, STEP, PAR, tick, startLevel, jump, cmdCall, cmdPile, cmdDig, cmdStomp, throwStart, throwRelease, aimAngle, ready, cellOf, tsolid, solid, tipText };
+} else {
+
+// ---------- screen ----------
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+let VW = 0, VH = 0, DPR = 1, BTN = [];
+try { best = JSON.parse(localStorage.getItem(SAVE)).best; } catch (e) {}
+
+const CMDS = [
+  { id: 'call', label: 'CALL', key: 'Q', color: '#e8c94a' },
+  { id: 'pile', label: 'PILE', key: 'E', color: '#a6e34b' },
+  { id: 'throw', label: 'THROW', key: 'F', color: '#e2704a' },
+  { id: 'dig', label: 'DIG', key: 'G', color: '#b98a5a' },
+  { id: 'stomp', label: 'STOMP', key: 'S', color: '#8fb0e0' },
+];
+function layout() {
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  VW = window.innerWidth; VH = window.innerHeight;
+  cv.width = Math.round(VW * DPR); cv.height = Math.round(VH * DPR);
+  BTN = [];
+  const narrow = VW < 700, pad = 10;
+  const mv = touchUI ? Math.min(84, VW * .2) : 0;
+  let cy = VH - pad;
+  if (touchUI) {
+    BTN.push({ id: 'left', label: '◀', x: pad, y: VH - pad - mv, w: mv, h: mv, round: true });
+    BTN.push({ id: 'right', label: '▶', x: pad * 2 + mv, y: VH - pad - mv, w: mv, h: mv, round: true });
+    BTN.push({ id: 'jump', label: 'JUMP', x: VW - pad - mv, y: VH - pad - mv, w: mv, h: mv, round: true });
+    if (narrow) cy = VH - pad * 2 - mv;
+  }
+  const x0 = narrow || !touchUI ? pad : pad * 3 + mv * 2, x1 = narrow || !touchUI ? VW - pad : VW - pad * 2 - mv;
+  const bw = Math.min(120, (x1 - x0 - 4 * 8) / 5), bh = touchUI ? 54 : 46, sx = (x0 + x1) / 2 - (bw * 5 + 32) / 2;
+  CMDS.forEach((c, i) => BTN.push(Object.assign({ x: sx + i * (bw + 8), y: cy - bh, w: bw, h: bh }, c)));
+  const s = 40;
+  BTN.push({ id: 'restart', label: '↻', x: VW - pad - s, y: pad, w: s, h: s, small: true });
+  BTN.push({ id: 'zoom', label: 'MAP', x: VW - pad * 2 - s * 2.4, y: pad, w: s * 1.4, h: s, small: true });
+  BTN.push({ id: 'mute', label: '♪', x: VW - pad * 3 - s * 3.4, y: pad, w: s, h: s, small: true });
+}
+window.addEventListener('resize', layout);
+
+const down = new Set();
+function press(id) {
+  if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+  if (AC && AC.state === 'suspended') AC.resume();
+  if (S.won) { if (S.endT > 2.2) startLevel(); return; }
+  down.add(id);
+  switch (id) {
+    case 'left': begin(); I.left = true; break;
+    case 'right': begin(); I.right = true; break;
+    case 'jump': jump(); break;
+    case 'call': cmdCall(); break;
+    case 'pile': cmdPile(); break;
+    case 'dig': cmdDig(); break;
+    case 'stomp': cmdStomp(); break;
+    case 'throw': throwStart(); break;
+    case 'restart': startLevel(); break;
+    case 'zoom': S.zoom = !S.zoom; break;
+    case 'mute': muted = !muted; break;
+    default: begin();
+  }
+}
+function release(id) {
+  down.delete(id);
+  if (id === 'left') I.left = false;
+  if (id === 'right') I.right = false;
+  if (id === 'throw') throwRelease();
+}
+const KEYS = {
+  ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump',
+  KeyQ: 'call', KeyE: 'pile', KeyF: 'throw', KeyG: 'dig', KeyS: 'stomp', ArrowDown: 'stomp', KeyR: 'restart', KeyM: 'zoom',
+  Digit1: 'call', Digit2: 'pile', Digit3: 'throw', Digit4: 'dig', Digit5: 'stomp',
+};
+window.addEventListener('keydown', e => {
+  const id = KEYS[e.code]; if (!id || e.metaKey || e.ctrlKey) return;
+  e.preventDefault(); if (!e.repeat) press(id);
+});
+window.addEventListener('keyup', e => { const id = KEYS[e.code]; if (id) release(id); });
+window.addEventListener('blur', () => { I.left = I.right = false; });
+
+const ptrs = new Map();
+const hit = (x, y) => { for (const b of BTN) if (x >= b.x - 4 && x <= b.x + b.w + 4 && y >= b.y - 4 && y <= b.y + b.h + 4) return b.id; return null; };
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (e.pointerType === 'touch' && !touchUI) { touchUI = true; layout(); }
+  const id = hit(e.clientX, e.clientY);
+  ptrs.set(e.pointerId, id); press(id || 'none');
+});
+cv.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  const old = ptrs.get(e.pointerId), id = hit(e.clientX, e.clientY), mv = v => v === 'left' || v === 'right';
+  if (id !== old && mv(old) && mv(id)) { release(old); press(id); ptrs.set(e.pointerId, id); }
+});
+const up = e => { if (!ptrs.has(e.pointerId)) return; const id = ptrs.get(e.pointerId); ptrs.delete(e.pointerId); if (id) release(id); };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('contextmenu', e => e.preventDefault());
+
+// ---------- drawing ----------
+function rr(x, y, w, h, r) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); }
+function line(x0, y0, x1, y1) { ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); }
+function disc(x, y, r) { ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
+function hash(c, r) { const n = Math.sin(c * 127.1 + r * 311.7) * 43758.5453; return n - Math.floor(n); }
+
+function drawZombie(z, me) {
+  const st = z.state, d = z.dir || 1, t = S.time, air = !z.ground && st !== 'pile' && st !== 'held' && st !== 'toSlot' && st !== 'climb';
+  ctx.save(); ctx.translate(z.x, z.y);
+  let rot = z.lean * .35 + (me ? z.rot : 0), sy = 1;
+  if (st === 'thrown') { rot = z.spin; ctx.translate(0, 6); }
+  if (st === 'pile') sy = .9;
+  if (st === 'held') rot = Math.sin(t * 22) * .2;
+  ctx.translate(0, -19); ctx.rotate(rot); ctx.scale(1, sy); ctx.translate(0, 19);
+  ctx.lineCap = 'round';
+  // legs
+  const a = air ? 6 + Math.sin(t * 16 + z.id) * 3 : Math.sin(z.ph) * 7;
+  ctx.strokeStyle = '#3a3550'; ctx.lineWidth = 5.5;
+  line(-4, -14, -4 + a, -1); line(4, -14, 4 - a, -1);
+  // far arm
+  let ay = -25 + Math.sin(z.ph * 1.3) * 3;
+  if (st === 'pile' || st === 'toSlot' || st === 'climb') ay = -42;
+  else if (air || st === 'held') ay = -40 + Math.sin(t * 20 + (z.id || 0)) * 5;
+  else if (st === 'dig' && z.working) ay = -20 + Math.sin(t * 20 + z.id) * 10;
+  ctx.strokeStyle = z.skin || '#93c25c'; ctx.lineWidth = 4.5;
+  line(d * 3, -26, d * 15, ay + 4);
+  // torso
+  ctx.fillStyle = me ? '#d9d2bd' : z.shirt; rr(-9, -31, 18, 19, 5); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.beginPath(); ctx.moveTo(-9, -15); ctx.lineTo(-4, -19); ctx.lineTo(1, -14); ctx.lineTo(5, -18); ctx.lineTo(9, -14); ctx.lineTo(9, -12); ctx.lineTo(-9, -12); ctx.fill();
+  // near arm
+  ctx.strokeStyle = z.skin || '#93c25c'; line(d * 5, -27, d * 18, ay);
+  // head
+  const hr = me ? 11 : 9, hx = d * 3 + (me ? Math.max(-6, Math.min(6, z.hx)) : Math.sin(z.ph * .5 + z.id) * 1.2), hy = -39;
+  ctx.fillStyle = z.skin || '#93c25c'; disc(hx, hy, hr);
+  ctx.fillStyle = 'rgba(40,70,30,.35)'; disc(hx - d * 4, hy + 3, hr * .35);
+  if (z.asleep) {
+    ctx.strokeStyle = '#243018'; ctx.lineWidth = 2; line(hx + d * 1 - 3, hy - 1, hx + d * 1 + 2, hy - 1); line(hx + d * 6 - 2, hy, hx + d * 6 + 2, hy);
+    ctx.fillStyle = '#cfe8ff'; ctx.font = 'bold 13px ' + FONT; ctx.textAlign = 'center';
+    ctx.fillText('z', hx + 10 + Math.sin(t * 2 + z.id) * 2, hy - 14 - (t * 8 + z.id * 5) % 10);
+  } else {
+    ctx.fillStyle = '#fffbe8'; disc(hx + d * 1, hy - 2, hr * .38); disc(hx + d * 6.5, hy - 1, hr * .26);
+    ctx.fillStyle = '#1a1420'; disc(hx + d * 2, hy - 2, hr * .15); disc(hx + d * 7, hy - 1, hr * .12);
+  }
+  ctx.strokeStyle = '#3d1f2a'; ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.moveTo(hx + d * 0, hy + 5); ctx.lineTo(hx + d * 3, hy + 3.5); ctx.lineTo(hx + d * 5, hy + 6); ctx.lineTo(hx + d * 8, hy + 4); ctx.stroke();
+  if (me) {  // the traffic cone hat
+    ctx.fillStyle = '#f08a2a'; ctx.beginPath(); ctx.moveTo(hx - 9, hy - 8); ctx.lineTo(hx, hy - 30); ctx.lineTo(hx + 9, hy - 8); ctx.fill();
+    ctx.fillStyle = '#fff3e0'; ctx.beginPath(); ctx.moveTo(hx - 5.5, hy - 16); ctx.lineTo(hx - 3.5, hy - 21); ctx.lineTo(hx + 3.5, hy - 21); ctx.lineTo(hx + 5.5, hy - 16); ctx.fill();
+    ctx.fillStyle = '#f08a2a'; rr(hx - 12, hy - 10, 24, 4, 2); ctx.fill();
+  }
+  if (z.dazed > 0) { ctx.fillStyle = '#ffe27a'; for (let k = 0; k < 3; k++) { const an = t * 6 + k * 2.1; disc(hx + Math.cos(an) * 11, hy - 14 + Math.sin(an) * 3, 2.2); } }
+  ctx.restore();
+}
+
+function drawSurvivor(s) {
+  if (s.caught) { drawZombie({ x: s.x, y: s.y, dir: -1, ph: s.ph, lean: 0, ground: true, id: s.i, shirt: SHIRTS[(s.i + 3) % 8], skin: '#93c25c', state: 'follow' }); return; }
+  const t = S.time, sh = Math.sin(t * 30 + s.i) * 1.2;
+  ctx.save(); ctx.translate(s.x + sh, s.y); ctx.lineCap = 'round';
+  ctx.strokeStyle = '#2b3350'; ctx.lineWidth = 5.5; line(-4, -14, -5, -1); line(4, -14, 5, -1);
+  ctx.strokeStyle = '#f0c8a0'; ctx.lineWidth = 4.5;
+  line(-7, -27, -14, -42 + Math.sin(t * 14 + s.i) * 4); line(7, -27, 14, -42 + Math.cos(t * 14 + s.i) * 4);
+  ctx.fillStyle = ['#e8e4d8', '#6ac0d8', '#e89ab0', '#e8d06a'][s.i % 4]; rr(-9, -31, 18, 19, 5); ctx.fill();
+  ctx.fillStyle = '#f0c8a0'; disc(0, -39, 9);
+  ctx.fillStyle = ['#5a3a20', '#222', '#c98a3a', '#888'][s.i % 4]; ctx.beginPath(); ctx.arc(0, -41, 9.5, Math.PI, 0); ctx.fill();
+  ctx.fillStyle = '#fff'; disc(-3.5, -39, 2.6); disc(3.5, -39, 2.6); ctx.fillStyle = '#111'; disc(-3.5, -39, 1.1); disc(3.5, -39, 1.1);
+  ctx.fillStyle = '#5a2030'; disc(0, -33.5, 2.4);
+  ctx.restore();
+}
+
+function drawTile(c, r, v) {
+  const x = c * T, y = r * T, L = S.L, h = hash(c, r);
+  if (v === CON || v === CRACK) {
+    ctx.fillStyle = h > .5 ? '#3c4759' : '#394354'; ctx.fillRect(x, y, T + .5, T + .5);
+    ctx.fillStyle = 'rgba(0,0,0,.16)'; ctx.fillRect(x, y + T - 3, T, 3); ctx.fillRect(x + T - 2, y, 2, T);
+    if (!tsolid(c, r - 1)) {
+      ctx.fillStyle = '#6a7a92'; ctx.fillRect(x, y, T + .5, 5);
+      if (h > .55) { ctx.fillStyle = '#5c8a4a'; ctx.fillRect(x + h * 30, y, 12, 4 + h * 6); }
+    }
+    if (h > .82) { ctx.strokeStyle = 'rgba(0,0,0,.3)'; ctx.lineWidth = 1.5; line(x + 8, y + 12, x + 22, y + 26); line(x + 22, y + 26, x + 18, y + 40); }
+    if (v === CRACK) {
+      ctx.strokeStyle = '#11151c'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(x + 4, y + 2); ctx.lineTo(x + 16, y + 18); ctx.lineTo(x + 10, y + 30); ctx.lineTo(x + 24, y + 46);
+      ctx.moveTo(x + 16, y + 18); ctx.lineTo(x + 34, y + 12); ctx.lineTo(x + 44, y + 28); ctx.moveTo(x + 34, y + 12); ctx.lineTo(x + 40, y + 1); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,210,90,' + (.1 + .06 * Math.sin(S.time * 4)) + ')'; ctx.fillRect(x, y, T, T);
+    }
+  } else if (v === DIRT) {
+    ctx.fillStyle = h > .5 ? '#6b4a32' : '#63442d'; ctx.fillRect(x, y, T + .5, T + .5);
+    ctx.fillStyle = '#4c3322'; for (let k = 0; k < 5; k++) disc(x + hash(c + k, r) * 40 + 4, y + hash(c, r + k * 3) * 40 + 4, 3);
+    ctx.fillStyle = '#8a6646'; for (let k = 0; k < 3; k++) disc(x + hash(c + k * 7, r + 2) * 40 + 4, y + hash(c + 5, r + k) * 40 + 4, 2);
+  } else if (v === GLASS) {
+    ctx.fillStyle = 'rgba(150,225,235,.28)'; ctx.fillRect(x + 16, y, 16, T + .5);
+    ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.fillRect(x + 19, y + 6, 3, 30);
+    ctx.fillStyle = '#7d8a96'; ctx.fillRect(x + 14, y, 3, T); ctx.fillRect(x + 31, y, 3, T);
+  } else if (v === BOARD) {
+    const grp = L.groups[L.gid[c + r * L.W]];
+    for (let k = 0; k < 3; k++) {
+      ctx.fillStyle = k % 2 ? '#9a6e42' : '#86603a'; ctx.save(); ctx.translate(x + T / 2, y + 8 + k * 16); ctx.rotate((hash(c + k, r) - .5) * .18);
+      ctx.fillRect(-25, -6.5, 50, 13); ctx.fillStyle = '#3a2a1c'; disc(-19, 0, 1.8); disc(19, 0, 1.8); ctx.restore();
+    }
+    if (grp && grp.hp < 2) { ctx.strokeStyle = '#2a1c10'; ctx.lineWidth = 3; line(x + 10, y + 4, x + 26, y + 22); line(x + 26, y + 22, x + 16, y + 44); }
+  }
+}
+
+function drawWorld() {
+  const L = S.L, p = S.p, cam = S.cam;
+  // camera
+  const fit = Math.min(VW / (L.W * T), VH / (L.H * T));
+  let ts = S.zoom ? fit : Math.max(fit, Math.min(VH / (12.5 * T), VW / (14 * T)));
+  let tx = p.x + p.dir * 50, ty = p.y - T * 1.2 - (touchUI ? 0 : 0);
+  if (S.intro > 1.2) { tx = (L.room.c0 + L.room.c1 + 1) / 2 * T; ty = (L.room.r0 + 1) * T; }
+  if (cam.snap) { cam.x = tx; cam.y = ty; cam.s = ts; cam.snap = false; }
+  cam.s += (ts - cam.s) * .12; cam.x += (tx - cam.x) * .1; cam.y += (ty - cam.y) * .1;
+  const vw = VW / cam.s, vh = VH / cam.s, lw = L.W * T, lh = L.H * T;
+  let cx = vw >= lw ? (lw - vw) / 2 : Math.max(0, Math.min(lw - vw, cam.x - vw / 2));
+  let cy = vh >= lh ? (lh - vh) / 2 : Math.max(0, Math.min(lh - vh, cam.y - vh * .5));
+  if (S.shake > 0) { cx += rnd(-1, 1) * S.shake * 14; cy += rnd(-1, 1) * S.shake * 14; }
+
+  // sky
+  const sky = ctx.createLinearGradient(0, 0, 0, VH);
+  sky.addColorStop(0, '#171033'); sky.addColorStop(.6, '#33275a'); sky.addColorStop(1, '#4f3a5f');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, VW, VH);
+  ctx.fillStyle = '#f4efc8'; disc(VW * .2 - cx * .03, VH * .2, 38); ctx.fillStyle = '#231a44'; disc(VW * .2 - cx * .03 + 14, VH * .2 - 8, 34);
+  ctx.fillStyle = 'rgba(255,255,255,.5)'; for (let k = 0; k < 40; k++) ctx.fillRect(hash(k, 1) * VW, hash(k, 2) * VH * .6, 1.6, 1.6);
+
+  ctx.save(); ctx.scale(cam.s, cam.s); ctx.translate(-cx, -cy);
+  // dead trees and a fence outside
+  ctx.strokeStyle = '#120d24'; ctx.lineCap = 'round';
+  for (const [bx, by, s] of [[3.2, 21, 1], [10.6, 18, .8]]) {
+    const X = bx * T, Y = by * T; ctx.lineWidth = 9 * s; line(X, Y, X + 6 * s, Y - 120 * s);
+    ctx.lineWidth = 5 * s; line(X + 4 * s, Y - 70 * s, X - 40 * s, Y - 130 * s); line(X + 6 * s, Y - 100 * s, X + 46 * s, Y - 160 * s); line(X + 6 * s, Y - 120 * s, X - 10 * s, Y - 180 * s);
+  }
+  // hospital wall behind the rooms
+  ctx.fillStyle = '#22323a'; ctx.fillRect(14 * T, 7 * T, 26 * T, 17 * T);
+  ctx.fillStyle = 'rgba(255,255,255,.035)';
+  for (let r = 8; r < 19; r++) for (let c = 14; c < 39; c++) if ((c + r) % 2) ctx.fillRect(c * T, r * T, T, T);
+  const R = L.room; ctx.fillStyle = '#4a2630'; ctx.fillRect(R.c0 * T, R.r0 * T, (R.c1 - R.c0 + 1) * T, (R.r1 - R.r0 + 1) * T);
+  ctx.fillStyle = 'rgba(255,220,120,' + (.1 + .04 * Math.sin(S.time * 9)) + ')'; ctx.beginPath(); ctx.moveTo(32.5 * T, 16 * T); ctx.lineTo(30 * T, 19 * T); ctx.lineTo(35 * T, 19 * T); ctx.fill();
+  ctx.fillStyle = '#ffe9a8'; ctx.font = 'bold 15px ' + FONT; ctx.textAlign = 'center'; ctx.fillText('PANIC ROOM', 32.5 * T, 16.45 * T);
+  ctx.fillStyle = '#d9d2bd'; rr(16.6 * T, 12.25 * T, 30, 30, 4); ctx.fill(); ctx.fillStyle = '#c0403a'; ctx.fillRect(16.6 * T + 12, 12.25 * T + 5, 6, 20); ctx.fillRect(16.6 * T + 5, 12.25 * T + 12, 20, 6);
+  ctx.fillStyle = '#d9d2bd'; ctx.font = 'bold 13px ' + FONT; ctx.fillText('QUARANTINE', 16.5 * T, 8.5 * T); ctx.fillText('MORGUE', 18 * T, 16.5 * T);
+
+  // tiles
+  const c0 = Math.max(0, Math.floor(cx / T)), c1 = Math.min(L.W - 1, Math.floor((cx + vw) / T));
+  const r0 = Math.max(0, Math.floor(cy / T)), r1 = Math.min(L.H - 1, Math.floor((cy + vh) / T));
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const v = L.g[c + r * L.W]; if (v) drawTile(c, r, v); }
+  // weight badges on cracked slabs
+  for (const grp of L.groups) {
+    if (!grp || grp.type !== CRACK || L.g[grp.cells[0]] !== CRACK) continue;
+    const mid = grp.cells[grp.cells.length >> 1], x = (mid % L.W + .5) * T, y = (Math.floor(mid / L.W) + .5) * T;
+    ctx.fillStyle = '#1a1420'; disc(x, y, 16); ctx.fillStyle = '#ffd25a'; ctx.font = 'bold 20px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(grp.need, x, y + 1); ctx.textBaseline = 'alphabetic';
+  }
+  // dig progress
+  for (const j of S.digs) {
+    ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(j.c * T, j.r * T, T, T * (1 - Math.max(0, j.hp)));
+    ctx.fillStyle = '#1a1420'; rr(j.c * T + 6, j.r * T + 19, 36, 9, 4); ctx.fill();
+    ctx.fillStyle = '#e8c94a'; rr(j.c * T + 8, j.r * T + 21, 32 * (1 - Math.max(0, j.hp)), 5, 2); ctx.fill();
+  }
+
+  for (const s of S.surv) drawSurvivor(s);
+  for (const z of S.zs) if (z.state === 'pile') drawZombie(z);
+  for (const z of S.zs) if (z.state !== 'pile' && z !== S.held) drawZombie(z);
+  drawZombie(p, true);
+  if (S.held) drawZombie(S.held);
+  // marker over the player
+  const bob = Math.sin(S.time * 5) * 3;
+  ctx.fillStyle = '#ffe27a'; ctx.beginPath(); ctx.moveTo(p.x - 7, p.y - 86 + bob); ctx.lineTo(p.x + 7, p.y - 86 + bob); ctx.lineTo(p.x, p.y - 76 + bob); ctx.fill();
+
+  // the cost of the climb in front of you
+  if (!S.won && !S.held && !S.stomp) {
+    const led = pilePlan();
+    if (led && !led.tooHigh && led.h >= 2 && !S.piles.length) {
+      const n = led.cells.length, have = ready().length, x = (led.c + .5) * T - p.dir * T * .5, y = led.rt * T - 26;
+      ctx.font = 'bold 15px ' + FONT; ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(20,14,32,.8)'; rr(x - 38, y - 15, 76, 22, 8); ctx.fill();
+      ctx.fillStyle = have >= n ? '#a6e34b' : '#ff8a7a'; ctx.fillText('PILE: ' + n, x, y + 1);
+    }
+  }
+  // aim arc
+  if (S.held) {
+    const a = aimAngle(); let [x, y] = launchPoint(); y -= 12;
+    let vx = p.dir * Math.cos(a) * THROW_V, vy = -Math.sin(a) * THROW_V;
+    ctx.fillStyle = '#ffe27a';
+    for (let k = 0; k < 70; k++) {
+      vy += GRAV * STEP; x += vx * STEP; y += vy * STEP;
+      if (solid(Math.floor(x / T), Math.floor(y / T))) { ctx.globalAlpha = 1; disc(x, y, 6); break; }
+      if (k % 3 === 0) { ctx.globalAlpha = Math.max(.15, 1 - k / 80); disc(x, y, 3); }
+    }
+    ctx.globalAlpha = 1;
+  }
+  for (const q of S.rings) { ctx.strokeStyle = 'rgba(232,201,74,' + q.life + ')'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(q.x, q.y, (1 - q.life / .7) * 260 + 10, 0, 7); ctx.stroke(); }
+  for (const q of S.parts) { ctx.globalAlpha = Math.min(1, q.life * 2.5); ctx.fillStyle = q.color; ctx.fillRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size); }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'center';
+  for (const q of S.texts) { ctx.globalAlpha = Math.min(1, q.life * 2); ctx.font = 'bold 22px ' + FONT; ctx.lineWidth = 5; ctx.strokeStyle = '#1a1420'; ctx.strokeText(q.text, q.x, q.y); ctx.fillStyle = q.color; ctx.fillText(q.text, q.x, q.y); }
+  ctx.globalAlpha = 1;
+  if (S.stomp && S.stomp.phase === 0) { ctx.font = 'bold 24px ' + FONT; ctx.lineWidth = 5; ctx.strokeStyle = '#1a1420'; ctx.strokeText('READY...', p.x, p.y - 96); ctx.fillStyle = '#8fb0e0'; ctx.fillText('READY...', p.x, p.y - 96); }
+  ctx.restore();
+}
+
+function wrap(text, maxW) {
+  const out = []; let cur = '';
+  for (const w of text.split(' ')) { const t = cur ? cur + ' ' + w : w; if (ctx.measureText(t).width > maxW && cur) { out.push(cur); cur = w; } else cur = t; }
+  if (cur) out.push(cur); return out;
+}
+function panelText(lines, y, size, color) {
+  ctx.font = 'bold ' + size + 'px ' + FONT; ctx.textAlign = 'center';
+  const maxW = Math.min(VW - 24, 720); let rows = [];
+  for (const l of lines) rows = rows.concat(wrap(l, maxW - 28));
+  const w = Math.min(maxW, Math.max(...rows.map(r => ctx.measureText(r).width)) + 28), h = rows.length * (size + 6) + 12;
+  ctx.fillStyle = 'rgba(20,14,32,.82)'; rr(VW / 2 - w / 2, y, w, h, 12); ctx.fill();
+  ctx.fillStyle = color || '#f3efe2'; rows.forEach((r, i) => ctx.fillText(r, VW / 2, y + size + 5 + i * (size + 6)));
+  return h;
+}
+
+function drawHUD() {
+  const small = VW < 700;
+  // timer and pack count
+  ctx.textAlign = 'left'; ctx.font = 'bold ' + (small ? 20 : 26) + 'px ' + FONT;
+  ctx.lineWidth = 5; ctx.strokeStyle = '#1a1420'; ctx.strokeText(fmt(S.t), 14, 34); ctx.fillStyle = '#f3efe2'; ctx.fillText(fmt(S.t), 14, 34);
+  ctx.font = 'bold ' + (small ? 13 : 15) + 'px ' + FONT;
+  const pack = 'Zombies ready: ' + ready().length + ' of ' + S.zs.length + (best != null ? '    Best: ' + fmt(best) : '');
+  ctx.strokeText(pack, 14, 56); ctx.fillStyle = '#a6e34b'; ctx.fillText(pack, 14, 56);
+  // tip
+  const tip = S.intro > 0 ? 'Survivors hide in the panic room. Break in. Be fast.' : tipText();
+  if (tip) panelText([tip], 68, small ? 15 : 18, S.msgT > 0 ? '#ffe27a' : '#f3efe2');
+  // buttons
+  ctx.textBaseline = 'middle';
+  for (const b of BTN) {
+    const on = down.has(b.id) || (b.id === 'zoom' && S.zoom) || (b.id === 'mute' && muted);
+    ctx.globalAlpha = b.round ? .55 : .92;
+    ctx.fillStyle = on ? (b.color || '#f3efe2') : 'rgba(28,21,43,.9)';
+    rr(b.x, b.y, b.w, b.h, b.round ? b.w / 2 : 10); ctx.fill();
+    ctx.lineWidth = 2.5; ctx.strokeStyle = b.color || '#8a7fa8'; ctx.stroke();
+    ctx.fillStyle = on ? '#1a1420' : (b.color || '#f3efe2'); ctx.textAlign = 'center';
+    ctx.font = 'bold ' + (b.small ? 15 : b.round ? Math.round(b.w * .26) : Math.min(17, b.w * .24)) + 'px ' + FONT;
+    ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + (b.key && !touchUI ? -6 : 1));
+    if (b.key && !touchUI) { ctx.font = '11px ' + FONT; ctx.fillStyle = on ? '#1a1420' : '#a79fc0'; ctx.fillText('key ' + b.key, b.x + b.w / 2, b.y + b.h / 2 + 12); }
+  }
+  ctx.globalAlpha = 1; ctx.textBaseline = 'alphabetic';
+  // result
+  if (S.won && S.endT > 2.2) {
+    ctx.fillStyle = 'rgba(10,6,20,.72)'; ctx.fillRect(0, 0, VW, VH);
+    ctx.textAlign = 'center'; ctx.fillStyle = '#a6e34b'; ctx.font = 'bold ' + (small ? 34 : 52) + 'px ' + FONT;
+    ctx.fillText('YOU GOT IN!', VW / 2, VH * .3);
+    ctx.fillStyle = '#f3efe2'; ctx.font = 'bold ' + (small ? 26 : 36) + 'px ' + FONT; ctx.fillText(fmt(S.t), VW / 2, VH * .3 + 54);
+    ctx.font = (small ? 30 : 40) + 'px ' + FONT;
+    for (let k = 0; k < 3; k++) { ctx.fillStyle = k < S.stars ? '#ffd25a' : '#4a3a6a'; ctx.fillText('★', VW / 2 + (k - 1) * 50, VH * .3 + 108); }
+    ctx.fillStyle = '#a79fc0'; ctx.font = 'bold 16px ' + FONT;
+    ctx.fillText((S.newBest ? 'New best time!' : 'Best: ' + fmt(best)) + '   3 stars: under ' + fmt(PAR[0]), VW / 2, VH * .3 + 146);
+    ctx.fillStyle = '#ffe27a'; ctx.fillText(touchUI ? 'Tap to play again' : 'Press any key to play again', VW / 2, VH * .3 + 182);
+  }
+}
+
+// ---------- loop ----------
+let last = 0, acc = 0;
+function frame(now) {
+  const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; acc += dt;
+  while (acc >= STEP) { tick(STEP); acc -= STEP; }
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  drawWorld(); drawHUD();
+  requestAnimationFrame(frame);
+}
+startLevel(); layout();
+// Test hook: #dbg=col,row puts you and every zombie on that tile.
+const dbg = /dbg=([\d.]+),([\d.]+)(,map)?/.exec(location.hash);
+if (dbg) {
+  S.intro = 0; S.p.x = +dbg[1] * T; S.p.y = (+dbg[2] + 1) * T; S.zoom = !!dbg[3]; S.cam.snap = true;
+  for (const z of S.zs) { z.state = 'follow'; z.asleep = false; z.x = S.p.x + z.off; z.y = S.p.y; }
+}
+window.ZP = { S, I, press, release, tick };
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>

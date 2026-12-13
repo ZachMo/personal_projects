@@ -1,6 +1,6 @@
 # personal_projects
 
-Fifteen pages. Each one is a single HTML file with no build step and no dependencies, apart
+Sixteen pages. Each one is a single HTML file with no build step and no dependencies, apart
 from a small QR code script in Midnight Clocktower. Open any of them in a browser. Only five
 talk to the network: the Hügelland leaderboard, Spartan Brawl and Burger Barons when you play
 them online, Midnight Clocktower, and Practica con Zach, which reads and adds shared words.
@@ -10,7 +10,7 @@ address. For a while each project had its own folder; those folder addresses are
 redirect pages, so links shared in that time still land in the right place. A `source/` folder
 holds working files, such as class handouts, and is kept out of git.
 
-The index lists eleven of the pages. Manor, Isabella y el Toro, Two Marker Studio and Metro City
+The index lists twelve of the pages. Manor, Isabella y el Toro, Two Marker Studio and Metro City
 are still here and still work, but are not linked from it.
 
 ## fall.html
@@ -289,6 +289,43 @@ water and road and not like a line on the horizon. The course is the same every 
 and so is the wind on each hole, so the best score means something.
 
 A bot that tries every disc, power and line before each throw goes round in 17.
+
+## zombie-pileup.html
+
+A puzzle prototype with one demo level. You lead a small pack of zombies through a ruined
+hospital. Survivors hide in a sealed panic room. Break in as fast as you can. It plays the same
+on a phone and on a keyboard.
+
+You move and jump yourself. Your zombies follow you, and you give them five orders:
+
+| Order | Key | What the zombies do |
+|---|---|---|
+| CALL | Q | All come to you. Sleeping zombies wake. A pile climbs up after you |
+| PILE | E | Build stairs up the wall or ledge in front of you |
+| THROW | F, hold then let go | You grab the nearest zombie. The aim swings while you hold |
+| DIG | G | Dig the brown dirt under you or in front of you. Up to four dig, and more dig faster |
+| STOMP | S | All jump with you. Cracked floor breaks if enough of you land on it |
+
+Move with A / D or the arrow keys. Jump with Space. R restarts and M shows the whole map. On a
+touch screen the same orders are buttons, with move and jump buttons beside them.
+
+**The numbers are the puzzle.** A two-tile wall costs 1 zombie, three tiles cost 3, four tiles
+cost 6. A badge shows the cost of the climb in front of you. Each cracked slab shows the weight it
+needs, and you count as one. A thrown zombie stays where it lands until you call it. Glass breaks
+with one throw and boards with two.
+
+**The demo level.** You start with 4 zombies. Three more sleep in the morgue under the lobby, and
+three sit behind glass in the quarantine cell. You need 6 to climb out of the lobby and a weight
+of 8 to break into the panic room, so you must find at least one of the two groups. Your best time
+is saved in `localStorage` under `zombie-pileup-demo`.
+
+**How it works.** The level is a tile grid, 48 px per tile. Every body is a box with simple
+platform physics. A zombie in a pile becomes a solid tile, so you and the others can walk on it.
+All art is drawn in code and the sounds come from WebAudio. The script also loads in Node, which
+is how a scripted playthrough tests both routes through the level.
+
+`zombie-pileup-v1.html` is the first version, a side-scrolling chase with a horde of hundreds. It
+is kept for reference and no page links to it.
 
 ## burger-barons.html
 
@@ -841,16 +878,49 @@ of the period. Each side has six infantry brigades (Guard, line and militia), th
 brigades (hussars, chasseurs and cuirassiers) and three batteries of eight guns.
 
 The map is 3 by 2 kilometres and new each battle. It has contours and hill shading, woods,
-roads, a river with one bridge and one ford, and three villages to hold. The village at the
-crossroads counts double. Units are drawn as blocks: rectangles for infantry battalions,
-triangles for cavalry squadrons, and circles for pairs of guns. So a unit's shape shows its
-size and its formation.
+roads, a river with one bridge and one ford, and three villages to hold. Units are drawn as
+blocks: rectangles for infantry battalions, triangles for cavalry squadrons, and circles for
+pairs of guns. So a unit's shape shows its size and its formation.
 
-You deploy in the shaded ground on your side. Then each turn you give orders: march (a
-right-click, and a drag to set the facing), assault, engage with fire, charge, bombard, hold,
-or fall back while still facing the enemy. You also set each unit's formation: line, column or
-square for infantry, and limbered or unlimbered for guns. When you end the turn, both armies'
-orders play out together for ten minutes. The battle runs from 14:00 to nightfall at 19:00.
+Turns are five minutes long, from 13:00 to nightfall at 19:00. You give orders, then both
+armies' orders play out together.
+
+**Armies arrive by road.** Each side starts with an advance guard of four units. The rest
+come up through the afternoon in three waves. A division takes the great road, another takes
+a flank road, and the Guard comes last. One flank road crosses the river at the bridge; the
+other runs past the hill. Arrows on the map show where each wave will enter and when. Your
+scouts give a rough hour for the enemy's columns. A brigade astride an enemy road, at the
+bridge or in a village, can hold a whole division back.
+
+**Fights last.** When a charge or an assault reaches the enemy, only a crushing edge settles
+it at once, such as horse into a flank. Anything less becomes a fight, a tug of war with a bar
+over it. Every thirty seconds the bar moves toward the side with more weight in the fight.
+The side pushed all the way back gives way: shaken units run, the rest are driven back. Both
+sides can feed fresh units in. A unit in a fight is pinned, and only Fall back pulls it out,
+at a cost. Most routed units rally once they are clear of the enemy.
+
+**Fog of war.** You see only what your men see. Open ground is seen a kilometre off, and
+farther from a height. Woods hide troops until the enemy is close, and villages partly hide
+them. Woods, houses and the crest of a hill block the view. Firing gives a unit away. Where you
+last saw an enemy unit, a faint mark stays for half an hour. The computer plays under the same
+rules.
+
+**Ground and orders.** Men coming off a bridge or out of a ford attack at about half
+strength and suffer more from fire. A unit that stands still for three minutes is *set*,
+shown by a green dot. A set unit defends and fires better. The orders:
+
+- **Hold:** stand and fire, and become set.
+- **Engage:** close to musket range and trade fire.
+- **Assault:** go in with the bayonet, or charge with horse.
+- **Fall back:** back away facing the enemy. It is the only way out of a fight.
+- **Support:** follow a friend, and go in by itself when that friend's fight turns bad.
+- **Cautious:** an on-off setting. The unit pulls back by itself when shaken, before it
+  breaks.
+
+**Villages.** Walk a unit into a village while no enemy is there, and it is yours. It stays
+yours after your men leave, until the enemy does the same. Each village scores a point for
+every hour you hold it, and the crossroads scores two. An army breaks when enough of it has
+run. If neither army breaks by nightfall, village points and losses decide the winner.
 
 The rules are built around the triangle of the arms:
 
@@ -861,21 +931,16 @@ The rules are built around the triangle of the arms:
 Infantry forms square by itself when it sees horse coming. Steadier troops are likelier to do
 it in time, and green troops get caught half-formed.
 
-Morale matters more than men. Losses, flank fire and guns wear it down. A wavering unit won't
-go forward, and a routing one shakes the units around it. When the Guard breaks, the whole army
-feels it. Horses tire after a charge. An army breaks when enough of it has run, so there are
-many ways to win: wear the enemy down with guns, break a flank, take the villages, or hold
-them until night.
-
-The computer fights the way generals of the period were taught. It picks the weakest point,
-masses its guns on it, pins the rest of the line with musketry, brings the main body up in
-column and sends it in, and keeps the Guard back for the moment that decides the battle. It
-uses its cavalry against broken or careless infantry, and to meet yours.
+The computer picks the weakest point it can see and masses its guns on it. It pins the rest of
+the line with musketry. It waits for its first division before it attacks. It garrisons the
+village on your flank road, feeds fresh units into fights it is losing, and pulls out of fights
+that are lost. It keeps the Guard back for the moment that decides the battle.
 
 As in Burger Barons, the rules are one block of plain JavaScript with no drawing in it. The
 whole battle is one object, and its dice are stored in that object, so a saved battle plays
-on exactly as it would have. That is groundwork for later phases: fog of war and scouting,
-fatigue and supply, a map of the campaign, and two players online.
+on exactly as it would have. The computer can play both sides with no page at all, which is
+how the pace was tuned. Battles between two computer generals now last about four and a half
+hours, with six or so fights each. Before this version they lasted one hour.
 
 ## flags.html
 

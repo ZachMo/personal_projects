@@ -892,12 +892,15 @@ other runs past the hill. Arrows on the map show where each wave will enter and 
 scouts give a rough hour for the enemy's columns. A brigade astride an enemy road, at the
 bridge or in a village, can hold a whole division back.
 
-**Fights last.** When a charge or an assault reaches the enemy, only a crushing edge settles
-it at once, such as horse into a flank. Anything less becomes a fight, a tug of war with a bar
-over it. Every thirty seconds the bar moves toward the side with more weight in the fight.
-The side pushed all the way back gives way: shaken units run, the rest are driven back. Both
-sides can feed fresh units in. A unit in a fight is pinned, and only Fall back pulls it out,
-at a cost. Most routed units rally once they are clear of the enemy.
+**Fights last.** When a charge or an assault reaches the enemy, only horse into a flank or
+the rear settles it at once. Anything else becomes a fight, and a fight goes on until one
+side breaks or pulls out. The bar over it is a tug of war: every thirty seconds it moves
+toward the side with more weight in the fight. The side being pushed loses heart, faster the
+further it is pushed, until its men run. Two even brigades can fight for half an hour. Feed
+fresh units in to turn a fight: right-click a friend in a fight to send help straight in.
+Horse that comes in on a flank or the rear hits hard and keeps hurting for as long as it
+stays there. A unit in a fight is pinned, and only Fall back pulls it out, at a cost. Most
+routed units rally once they are clear of the enemy.
 
 **Fog of war.** You see only what your men see. Open ground is seen a kilometre off, and
 farther from a height. Woods hide troops until the enemy is close, and villages partly hide

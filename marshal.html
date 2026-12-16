@@ -627,6 +627,13 @@ function orderHold(S, u, face = null) { if (!u.gone && !u.routing && !fightOf(S,
 /* Stay behind a friend, and go in to help when its fight turns against it. */
 function orderSupport(S, u, friend) {
   if (u.gone || u.routing || u.type === "art" || !friend || friend === u || friend.side !== u.side || fightOf(S, u)) return;
+  // A friend already in a fight: go straight in, at the nearest of the enemy there.
+  const f = fightOf(S, friend);
+  if (f) {
+    let best = null, bd = Infinity;
+    for (const id of f.m[1 - u.side]) { const e = byId(S, id); if (e && !e.gone && !e.routing) { const d = hyp(e.x - u.x, e.y - u.y); if (d < bd) { bd = d; best = e; } } }
+    if (best) return orderAttack(S, u, best, u.type === "cav" ? "charge" : "assault");
+  }
   u.order = { kind: "support", target: friend.id, path: null, i: 0, repath: 0 };
 }
 /* What a right-click on an enemy means for this unit. */
@@ -800,10 +807,11 @@ function shockValues(S, map, a, d) {
   return { att, def, volley, ratio: att * (1 - volley) / Math.max(1, def), aspect: asp };
 }
 /*
-  When a charge or an assault reaches its mark, only a crushing edge settles it at once: horse into a flank, or
-  into men caught changing formation. Anything less becomes a fight. A fight is a tug of war: each round its
-  pressure swings toward the side with more weight in it, and the side pushed all the way back gives way.
-  A fight can last half an hour, and both sides can feed fresh units into it, or pull their own out.
+  When a charge or an assault reaches its mark, only horse into a flank or the rear, or into men caught changing
+  formation, settles it at once, and guns are overrun. Horse that rides at a square is thrown back. Anything else
+  becomes a fight, and a fight goes on until one side breaks or pulls out. Its pressure is a tug of war: each round
+  it swings toward the side with more weight in it, and the side being pushed loses heart faster the further it
+  is pushed. Both sides can feed fresh units in, or take horse round a flank.
 */
 function shock(S, map, a, d) {
   const v = shockValues(S, map, a, d), ratio = v.ratio * (.85 + rand(S) * .3);
@@ -811,20 +819,25 @@ function shock(S, map, a, d) {
   a.charging = false;
   a.fatigue = Math.min(100, a.fatigue + (a.type === "cav" ? 22 * KINDS[a.kind].tire : 8));
   if (a.gone || a.routing) return;
-  if (ratio >= 2.1) return breakUnit(S, map, a, d);
-  if (ratio <= .55) return repulse(S, map, a, d);
-  joinFight(S, a, d, clamp((ratio - 1) * 30, -25, 35));
+  const crushing = d.type === "art" ? ratio >= 1.6 : a.type === "cav" && (v.aspect !== "front" || d.formTo) ? ratio >= 2.1 : ratio >= 3.2;
+  if (crushing) return breakUnit(S, map, a, d);
+  if (ratio <= (a.type === "cav" && d.form === "square" ? .8 : .35)) return repulse(S, map, a, d);
+  joinFight(S, a, d, clamp((ratio - 1) * 25, -25, 30), v.aspect);
 }
 /* Puts a into the fight d is in, or starts one, giving it a push in a's favour for the weight of its arrival. */
-function joinFight(S, a, d, push) {
+function joinFight(S, a, d, push, asp = "front") {
   let f = fightOf(S, d) || fightOf(S, a);
   const fresh = !f;
   if (fresh) { f = { id: S.next++, m: [[], []], p: 0, next: S.tick + ROUND, start: S.tick, came: [] }; S.fights.push(f); }
   for (const u of [a, d]) if (!f.m[u.side].includes(u.id)) f.m[u.side].push(u.id);
   if (!f.came.includes(a.id)) f.came.push(a.id);
+  // Caught on the march or going back: it stands and fights. Only a fresh order to fall back takes it out.
+  if (d.order.kind === "move" || d.order.kind === "fallback") d.order = { kind: "hold", face: d.face };
+  // Fresh men coming in on a flank or the rear of a unit already fighting to its front hit it hard.
+  if (!fresh && asp !== "front") { push += asp === "rear" ? 25 : 15; d.morale -= (asp === "rear" ? 14 : 9) * (1.15 - .1 * d.exp); }
   f.p = clamp(f.p + push * (a.side === 0 ? 1 : -1), -95, 95);
   S.fx.push({ k: "clash", x: (a.x + d.x) / 2, y: (a.y + d.y) / 2 });
-  log(S, a.side, fresh ? `${a.name} and ${d.name} are locked in a fight.` : `${a.name} joins the fight against ${d.name}.`);
+  log(S, a.side, fresh ? `${a.name} and ${d.name} are locked in a fight.` : asp !== "front" ? `${a.name} falls on the ${asp} of ${d.name}!` : `${a.name} joins the fight against ${d.name}.`);
 }
 function breakUnit(S, map, a, d) {
   leaveFight(S, d);
@@ -872,40 +885,38 @@ function fightRound(S, map, f) {
     if (o) wt[s] += fightWeight(S, map, f, u, o);
   }
   const share = wt[0] / Math.max(1e-6, wt[0] + wt[1]);
-  f.p = clamp(f.p + (share - .5) * 26 + (rand(S) - .5) * 7, -100, 100);
+  f.p = clamp(f.p + (share - .5) * 18 + (rand(S) - .5) * 6, -100, 100);
   for (const s of [0, 1]) {
     const theirs = s === 0 ? 1 - share : share, against = f.p * (s === 0 ? -1 : 1);   // against > 0: this side is being pushed back
     for (const u of sides[s]) {
-      applyCas(S, u, u.men * (.0025 + .008 * theirs), null, false, false, true);
+      applyCas(S, u, u.men * (.0015 + .006 * theirs), null, false, false, true);
       u.hitT = S.tick;
-      if (against > 0) u.morale -= against * .022 * (1.15 - .1 * u.exp);
-      else u.morale = Math.min(MORALE0[u.exp], u.morale + .3);
-      u.fatigue = Math.min(100, u.fatigue + (u.type === "cav" ? 2.2 * KINDS[u.kind].tire : 1.2));
+      // Every round of it wears men down. Being pushed back wears them down faster; gaining ground heartens them.
+      u.morale -= .1;
+      if (against > 0) u.morale -= (.1 + against * .013) * (1.15 - .1 * u.exp);
+      else u.morale = Math.min(MORALE0[u.exp], u.morale - against * .006);
+      // Enemy who came in on this unit's flank or rear keeps hurting it for as long as they stay there.
+      for (const e of sides[1 - s]) {
+        if (!f.came.includes(e.id) || hyp(e.x - u.x, e.y - u.y) > 160) continue;
+        const asp = aspect(u, e.x, e.y);
+        if (asp !== "front") u.morale -= asp === "rear" ? 1.2 : .7;
+      }
+      u.fatigue = Math.min(100, u.fatigue + (u.type === "cav" ? 1.3 * KINDS[u.kind].tire : .6));
     }
   }
   const pts = [...sides[0], ...sides[1]];
   if (pts.length) S.fx.push({ k: "clash", x: pts.reduce((a, u) => a + u.x, 0) / pts.length, y: pts.reduce((a, u) => a + u.y, 0) / pts.length });
-  if (Math.abs(f.p) >= 100) endFight(S, map, f, f.p > 0 ? 1 : 0);
 }
-/* One side has been pushed all the way back. The shaken run; the rest are driven back in disorder. */
-function endFight(S, map, f, loser) {
+/* One side has no one left standing in the fight: the other holds the ground, and its horse rides down the runners. */
+function endFight(S, map, f, winner) {
   S.fights = S.fights.filter(x => x !== f);
-  const lost = f.m[loser].map(id => byId(S, id)).filter(u => u && !u.gone && !u.routing);
-  const won = f.m[1 - loser].map(id => byId(S, id)).filter(u => u && !u.gone && !u.routing);
-  const cx = won.length ? won.reduce((a, u) => a + u.x, 0) / won.length : 0, cy = won.length ? won.reduce((a, u) => a + u.y, 0) / won.length : 0;
-  for (const u of lost) {
-    if (u.morale < 40) { startRout(S, map, u, `${u.name} gives way and runs.`); continue; }
-    u.morale -= 8; u.disorder = .7;
-    log(S, u.side, `${u.name} is driven back.`);
-    const ang = won.length ? Math.atan2(u.y - cy, u.x - cx) : u.face + Math.PI;
-    u.order = { kind: "hold" };
-    orderMove(S, map, u, u.x + Math.cos(ang) * 230, u.y + Math.sin(ang) * 230, u.face, u.type !== "cav");
-  }
+  const won = f.m[winner].map(id => byId(S, id)).filter(u => u && !u.gone && !u.routing);
+  const run = S.units.find(r => r.routing && !r.gone && r.side !== winner && won.some(w => hyp(w.x - r.x, w.y - r.y) < 300));
   for (const u of won) {
     u.disorder = Math.max(u.disorder, .4);
-    const run = lost.find(l => l.routing);
-    u.order = u.type === "cav" && run ? { kind: "pursue", target: run.id, until: S.tick + 8, path: [], i: 0 } : { kind: "hold" };
+    u.order = u.type === "cav" && run && u.fatigue < 85 ? { kind: "pursue", target: run.id, until: S.tick + 8, path: [], i: 0 } : { kind: "hold", face: u.face };
   }
+  if (won.length) log(S, winner, `${won.map(u => u.short).join(" and ")} ${won.length > 1 ? "hold" : "holds"} the ground.`);
 }
 /* A unit leaves its fight: broken, destroyed, or pulled out. If its side has no one left there, the fight is over. */
 function leaveFight(S, u) {
@@ -913,10 +924,7 @@ function leaveFight(S, u) {
   if (!f) return;
   f.m[u.side] = f.m[u.side].filter(id => id !== u.id);
   const left = f.m[u.side].filter(id => { const x = byId(S, id); return x && !x.gone && !x.routing; });
-  if (!left.length) {
-    S.fights = S.fights.filter(x => x !== f);
-    for (const id of f.m[1 - u.side]) { const w = byId(S, id); if (w && !w.gone && !w.routing && w.order.kind === "attack") w.order = { kind: "hold" }; }
-  }
+  if (!left.length) endFight(S, null, f, 1 - u.side);
 }
 /* Pulling a unit out of a fight in good order costs men and order, but keeps it in the battle. */
 function withdraw(S, map, u) {
@@ -1057,11 +1065,6 @@ function morale(S, map, live) {
       orderMove(S, map, u, u.x + dir * 260, u.y, u.face, true);
       log(S, u.side, `${u.name} wavers and falls back.`);
     }
-    // Horses blown in a long melee will not stay in it.
-    if (f && u.type === "cav" && u.fatigue >= 92 && u.order.kind !== "fallback") {
-      u.order = { kind: "hold" };
-      orderMove(S, map, u, u.x + (u.side === 0 ? -1 : 1) * 300, u.y, u.face, true);
-    }
     // Fatigue and order.
     if (u.eng) u.fatigue = Math.min(100, u.fatigue + .15);
     else if (u.moved) u.fatigue = Math.min(100, u.fatigue + (u.type === "cav" ? .04 : .03));
@@ -1123,7 +1126,7 @@ function step(S, map) {
   }
   for (const f of S.fights.slice()) {
     for (const s of [0, 1]) f.m[s] = f.m[s].filter(id => { const u = byId(S, id); return u && !u.gone && !u.routing; });
-    if (!f.m[0].length || !f.m[1].length) { S.fights = S.fights.filter(x => x !== f); for (const id of [...f.m[0], ...f.m[1]]) { const u = byId(S, id); if (u.order.kind === "attack") u.order = { kind: "hold" }; } continue; }
+    if (!f.m[0].length || !f.m[1].length) { endFight(S, map, f, f.m[0].length ? 0 : 1); continue; }
     if (S.tick >= f.next) { f.next = S.tick + ROUND; fightRound(S, map, f); }
   }
   sight(S, map);
@@ -1266,7 +1269,7 @@ function aiTurn(S, map, side) {
     const against = f.p * (side === 0 ? -1 : 1);
     for (const id of f.m[side]) {
       const u = byId(S, id);
-      if (u && !u.gone && !u.routing && against > 55 && u.morale < 45) { u.order = { kind: "hold" }; orderMove(S, map, u, home(u.x, 300), u.y, u.face, true); }
+      if (u && !u.gone && !u.routing && against > 70 && u.morale < 30) { u.order = { kind: "hold" }; orderMove(S, map, u, home(u.x, 300), u.y, u.face, true); }
     }
     if (against > 10) {
       const enemy = f.m[1 - side].map(id => byId(S, id)).filter(e => e && !e.gone && !e.routing);
@@ -1967,7 +1970,7 @@ const ORDER_HELP = {
   engage: "Walk up to musket range and trade fire. It pins the enemy, wears them down, and keeps your men out of a melee.",
   assault: "Go in with the bayonet, or charge with horse. It starts a fight. Best against shaken or tired troops.",
   fallback: "Back away, still facing the enemy. The only way to pull a unit out of a fight. It costs some men and order.",
-  support: "Follow a friend, two hundred metres behind it. If its fight turns bad, go in to help it on your own.",
+  support: "Follow a friend, two hundred metres behind it, and go in to help if its fight turns bad. If it is already in a fight, go straight in.",
   cautious: "Pull back on its own when shaken, before it breaks, and leave a losing fight.",
 };
 function paintSide() {
@@ -1987,7 +1990,7 @@ function paintSide() {
       const share = (f.p + 100) / 200, mineP = f.p * (u.side === 0 ? 1 : -1);
       const foes = f.m[1 - u.side].map(id => byId(S, id)).filter(Boolean).map(e => esc(e.short)).join(", ");
       const word = mineP > 40 ? "Winning" : mineP > 12 ? "Gaining ground" : mineP > -12 ? "Even" : mineP > -40 ? "Losing ground" : "Losing";
-      html += `<div class="fightbox"><b>${word}</b> against ${foes}. ${f.m[u.side].length > 1 ? `${f.m[u.side].length} of your units are in it.` : ""} Send a fresh unit in to turn it, or <b>Fall back</b> to pull out.<div class="tug"><i style="width:${share * 100}%"></i></div></div>`;
+      html += `<div class="fightbox"><b>${word}</b> against ${foes}. ${f.m[u.side].length > 1 ? `${f.m[u.side].length} of your units are in it.` : ""} It goes on until one side breaks. Send a fresh unit in, take horse round a flank, or <b>Fall back</b> to pull out.<div class="tug"><i style="width:${share * 100}%"></i></div></div>`;
     }
   } else if (us.length > 1) {
     html += `<h2>${us.length} units</h2><div class="sub">${us.map(u => esc(u.short)).join(", ")}</div>`;
@@ -2084,7 +2087,7 @@ function paintTip() {
       const d = distTo(a.x, a.y, u), range = KINDS[a.kind].range;
       html += `<div class="odds ${d <= range ? "good" : "even"}">${d <= range ? `In range (${Math.round(d)} m)${d < 320 ? ", canister" : ""}` : `Out of range: the battery will move up`}.</div>`;
     } else html += `<div class="odds even">Engage: close to musket range and fire.</div>`;
-  } else if (u.side === PLAYER && us.length && S.phase === "plan" && !sel.has(u.id)) html += `<div class="odds even">Right-click to support this unit.</div>`;
+  } else if (u.side === PLAYER && us.length && S.phase === "plan" && !sel.has(u.id)) html += `<div class="odds even">${fightOf(S, u) ? "Right-click to send help into its fight." : "Right-click to support this unit."}</div>`;
   tip.innerHTML = html; tip.hidden = false;
   }
   const w = tip.offsetWidth, h = tip.offsetHeight;
@@ -2100,7 +2103,7 @@ const KEYS_HTML = `<div class="keys">
   <kbd>Click</kbd><span>Choose a unit. Drag a box to choose several; Shift adds to the choice.</span>
   <kbd>Right-click ground</kbd><span>March there. Drag while you right-click to set the way they face on arrival.</span>
   <kbd>Right-click enemy</kbd><span>Attack it: infantry in column assaults, in line engages with fire; horse charges; guns bombard.</span>
-  <kbd>Right-click friend</kbd><span>Support it: follow behind, and go in if its fight turns bad.</span>
+  <kbd>Right-click friend</kbd><span>Support it: follow behind, and go in if its fight turns bad. If it is in a fight now, go straight in.</span>
   <kbd>1 2 3</kbd><span>Line, column, square. Guns: unlimbered or limbered. A change takes time, and green troops are slow.</span>
   <kbd>H</kbd><span>${ORDER_HELP.hold}</span>
   <kbd>E</kbd><span>Engage the next enemy you click. ${ORDER_HELP.engage}</span>
@@ -2112,7 +2115,7 @@ const KEYS_HTML = `<div class="keys">
   <kbd>Wheel · WASD · Alt-drag</kbd><span>Zoom and move the map. <kbd>0</kbd> shows the whole field. <kbd>Tab</kbd> steps through your units.</span>
 </div>`;
 const HOW_HTML = `<p><b>The day.</b> You start with an advance guard of four units. The rest of your army comes up by road through the afternoon: the arrows on the map show where and when. The enemy's columns come too, and your scouts give a rough hour. A brigade astride their road, at a bridge or in a village, can hold a whole division back.</p>
-<p><b>Fights.</b> When men close with the bayonet or horse charges home, it becomes a fight. Only a crushing edge settles it at once. The bar over a fight shows which way it is going. Units in a fight are pinned. Feed in fresh units to turn it, or fall back to pull out. The side pushed all the way back gives way.</p>
+<p><b>Fights.</b> When men close with the bayonet or horse charges home, it becomes a fight. Only horse into a flank or rear settles it at once. A fight goes on until one side breaks or pulls out. The bar over it shows who is pushing. The side being pushed loses heart, faster the further it is pushed, until its men run. Units in a fight are pinned. Feed in fresh units to turn it, send horse round to hit a flank, or fall back to pull out.</p>
 <p><b>Ground.</b> You see only what your men see. Woods hide troops until the enemy is close, so they are the place for an ambush. A hill sees far, and hides what stands behind its crest. Men coming off a bridge or out of a ford fight at half strength. A unit that stands still for three minutes is <b>set</b>, shown by a green dot, and fights and fires better.</p>
 <p><b>Formations.</b> <b>Line</b> fires hardest, but horse rides it down. <b>Column</b> marches fast and hits hard, but guns tear it apart. <b>Square</b> stops any charge, and is the best target a battery could wish for.</p>
 <p><b>Morale.</b> Units that lose men lose heart. A <b>shaken</b> unit fires worse, a <b>wavering</b> one will not go forward, and a <b>routing</b> one runs. Most routed units rally once they are clear of the enemy, weaker than before. An army breaks when enough of it has run.</p>`;

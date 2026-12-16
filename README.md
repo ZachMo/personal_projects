@@ -885,6 +885,29 @@ pairs of guns. So a unit's shape shows its size and its formation.
 Turns are five minutes long, from 13:00 to nightfall at 19:00. You give orders, then both
 armies' orders play out together.
 
+**Four scenarios.** Pick one on the start screen:
+
+- **The crossroads:** a meeting battle. Both armies come up by road. Break the enemy, or hold
+  more village points at nightfall.
+- **Hold the bridge:** you defend the village at the south bridge against a larger army that
+  comes along the great road and over the bridge. Hold it until nightfall. Help comes in two
+  columns.
+- **Storm the heights:** the enemy holds a hill and the village below it. You have more men,
+  and they have a reserve on the march. Take the village by nightfall.
+- **Race for the crossroads:** only scouts start on the field. Every brigade comes by road,
+  and the crossroads scores three points an hour.
+
+The start screen says only how to win. **Battle plan** shows your objective and when every
+column is due. The **Guide** has one tab for each topic: controls, orders, infantry, cavalry,
+artillery, ground, fights, morale, seeing and winning. Each troop tab lists what it is strong
+and weak against.
+
+**Cavalry against guns.** Horse that charges a ready battery head on takes heavy canister and
+can be thrown back. From the side, or against guns hitched up to move, it overruns them
+easily. If friendly troops stand within 250 m, the gunners run to them and the guns fall
+silent. The gunners come back once no enemy is within 200 m for a minute. An enemy who
+stands over the guns for a minute, with none of their own side near, takes them for good.
+
 **Armies arrive by road.** Each side starts with an advance guard of four units. The rest
 come up through the afternoon in three waves. A division takes the great road, another takes
 a flank road, and the Guard comes last. One flank road crosses the river at the bridge; the

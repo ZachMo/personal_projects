@@ -902,6 +902,14 @@ column is due. The **Guide** has one tab for each topic: controls, orders, infan
 artillery, ground, fights, morale, seeing and winning. Each troop tab lists what it is strong
 and weak against.
 
+**Enemy generals.** Each battle the enemy has a new commander, who is cautious, bold or
+cunning. After an hour of fighting, prisoners tell you which. An attacking general also picks
+a plan for the day: straight at the objective, round one side of it, a slow build-up that
+waits for every column, or a feint somewhere else first. A defending general pulls back out
+of your guns' sight when shelled, sends horse at guns left without a guard, and strikes back
+at shaken units near the village. Every general reacts to what it can see. It turns to face
+men on its flank, covers its guns from horse, and clears roads its columns will need.
+
 **Cavalry against guns.** Horse that charges a ready battery head on takes heavy canister and
 can be thrown back. From the side, or against guns hitched up to move, it overruns them
 easily. If friendly troops stand within 250 m, the gunners run to them and the guns fall

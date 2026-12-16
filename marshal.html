@@ -221,6 +221,13 @@ const SIDES = [
   { name: "Sauvenne", army: "Army of Sauvenne", generals: ["Aubert", "Delorme", "Fournier", "Garnier", "Morel", "Roussel", "Vidal", "Chastel", "Bonnet", "Perrin", "Thibault", "Valence"] },
   { name: "the Brandmark", army: "Army of the Brandmark", generals: ["Kessler", "Brandt", "Hartmann", "Vogel", "Steiner", "Albrecht", "Lindner", "Kraus", "Falk", "Reuter", "Weiss", "Dorn"] },
 ];
+/* Each army's commander, and the kinds of general they can be. */
+const COMMANDERS = [["Marshal Lannoy", "Marshal Duvernet", "Marshal Saint-Clair", "Marshal Maubert"], ["Field Marshal von Arnim", "Field Marshal Graf Ortlepp", "Field Marshal von Seyda", "Field Marshal Hollwitz"]];
+const PERSONAS = {
+  cautious: { word: "cautious", note: "Waits for every column before attacking, and lets the guns work first. Pulls beaten units out early. Its horse charges only a sure thing." },
+  bold: { word: "bold", note: "Attacks early and hard, and stays in its fights. Its horse charges anything that looks weak, and rides round to take guns in the flank." },
+  cunning: { word: "cunning", note: "Makes a loud attack in one place, then strikes somewhere else. Its horse rides round to hit flanks, not fronts." },
+};
 const VILLAGE_NAMES = ["Saint-Aubry", "Hauteville", "Vauclair", "Marbois", "Felsdorf", "Lindenau", "Grünbach", "Morvan", "Ostheim", "Beaulieu", "Rochefort", "Kaltenau"];
 const HILL_NAMES = ["Mont Calvaire", "the Galgenberg", "Butte Saint-Roch", "Côte Rouge", "the Windmühlberg", "Mont Plaisir"];
 
@@ -572,7 +579,7 @@ const SCENARIOS = [
           [["light", "Hussars", "line"], { d: 560, f: .45 }], [["foot6", "6-pdr Battery", "unlimbered"], { d: 760, f: .65 }],
         ],
         waves: [
-          { name: "division", road: "flank", turn: [8, 11], units: [["line", "3rd Brigade", "column", 1], ["line", "4th Brigade", "column", 1], ["foot6", "6-pdr Battery", "limbered"]] },
+          { name: "division", road: "flank", turn: [10, 13], units: [["line", "3rd Brigade", "column", 1], ["line", "4th Brigade", "column", 1], ["foot6", "6-pdr Battery", "limbered"]] },
           { name: "division", road: "main", turn: [20, 26], units: [["heavy", "Cuirassiers", "column"], ["foot12", "12-pdr Battery", "limbered"], ["militia", "Militia Brigade", "column", 0]] },
           { name: "guard", road: "main", turn: [34, 38], units: [["guard", "Guard Grenadiers", "column", 3]] },
         ] },
@@ -630,6 +637,8 @@ function newBattle(seed, sc = "meeting") {
   const S = { v: 3, seed, sc: C.id, rs: seed ^ 0x2545F491, tick: 0, turn: 1, phase: "deploy", next: 1, units: [], pending: [], waves: [], fights: [], log: [], ai: {}, result: null,
               holders: map.villages.map((v, k) => C.win === "hold" && k === map.obj ? C.holder : null), vp: [0, 0], seen: [[], []], fx: [] };
   deployArmy(S, map, 0, C.armies[0]); deployArmy(S, map, 1, C.armies[1]);
+  S.cmd = [0, 1].map(side => ({ name: COMMANDERS[side][Math.floor(rand(S) * COMMANDERS[side].length)], persona: ["cautious", "bold", "cunning"][Math.floor(rand(S) * 3)] }));
+  S.scheme = [null, null]; S.told = [false, false];
   // Troops holding a position have had all morning to choose their ground: they start set.
   if (C.win === "hold") { for (const u of S.units) if (u.side === C.holder) u.setT = SET_TICKS; S.brk = [0, 1].map(s => s === C.holder ? .78 : BREAK); }
   return { S, map };
@@ -1161,6 +1170,7 @@ function applyCas(S, u, cas, src, art, flank, quiet) {
   if (!u || u.gone || cas <= 0) return;
   const before = u.men;
   u.men = Math.max(0, u.men - cas);
+  if (art) u.artT = S.tick;
   if (!quiet) u.morale -= cas / before * 150 * (art ? 1.4 : 1) * (flank ? 1.6 : 1) * (1.15 - .1 * u.exp);
   u.hitT = S.tick;
   if (u.type === "art") u.guns = Math.min(u.guns, Math.ceil(u.men / 25 - .01));
@@ -1404,8 +1414,29 @@ function aiPlan(S, map, side) {
   // The enemy's flank road runs through a village: put a brigade in it before their column comes up.
   const theirFlank = map.entries.find(e => e.side !== side && e.kind === "flank");
   const garrisonAt = posture === "defend" ? null : theirFlank.via;
-  return { posture, obj: map.obj, point, band: best, main: inf.slice(0, cut).map(u => u.id), pin: inf.slice(cut).map(u => u.id), assault: false, since: S.turn, bold: rand(S) < .5,
-           garrisonAt, garrison: null };
+  /*
+    The scheme: how this general means to fight today. It suits the general, with some chance.
+    Attacking: direct (straight at the point), flank (form up off to one side and roll the line up from there),
+    patient (wait for every column and let the guns work first), feint (a loud attack elsewhere first).
+    Defending: the line stands behind the village; how it fights back depends on the general.
+  */
+  const persona = (S.cmd && S.cmd[side].persona) || "bold";
+  if (!S.scheme) S.scheme = [null, null];
+  if (!S.scheme[side]) {
+    const pick = (xs) => xs[Math.floor(rand(S) * xs.length)];
+    S.scheme[side] = posture === "defend" ? "deep"
+      : pick({ cautious: ["patient", "patient", "direct", "flank"], bold: ["direct", "direct", "flank", "feint"], cunning: ["feint", "feint", "flank", "patient"] }[persona]);
+  }
+  const scheme = S.scheme[side], dir = side === 0 ? 1 : -1;
+  let stage = { x: point.x - dir * 550, y: point.y };
+  if (scheme === "flank") {
+    const river = riverAt(map, point.x), up = point.y + 600 > river - 120 ? -1 : point.y - 600 < 120 ? 1 : rand(S) < .5 ? -1 : 1;
+    stage = { x: clamp(point.x - dir * 300, 100, W - 100), y: clamp(point.y + up * 600, 120, river - 120) };
+  }
+  const others = bands.map(([a, b]) => ({ x: W / 2, y: (a + b) / 2 })).filter((q, k) => k !== best);
+  const feint = others[Math.floor(rand(S) * others.length)];
+  return { posture, persona, scheme, obj: map.obj, point, stage, feint, band: best, main: inf.slice(0, cut).map(u => u.id), pin: inf.slice(cut).map(u => u.id), assault: false, since: S.turn,
+           garrisonAt, garrison: null, back: {}, fl: {} };
 }
 /*
   Holding a position: one brigade in the village, the rest in line on the ground before it, the Guard in reserve
@@ -1419,7 +1450,18 @@ function aiDefend(S, map, P, u, n, nd, foe, me, cavNear, same) {
   const k = P.slots[u.id];
   const post = u.kind === "guard" ? { x: v.x - dir * 380, y: v.y }
     : k === 0 ? { x: v.x, y: v.y }
-    : { x: v.x - dir * 120, y: clamp(v.y + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 260, 120, riverAt(map, v.x) - 120) };
+    : { x: v.x - dir * 130, y: clamp(v.y + (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 260, 120, riverAt(map, v.x) - 120) };
+  // Shelled in the open with no enemy foot close: step back out of the guns' sight for a while, behind the crest.
+  P.back = P.back || {};
+  const open = map.ter[cellAt(u.x, u.y)] === OPEN, footNear = foe.some(e => e.type !== "art" && hyp(e.x - u.x, e.y - u.y) < 450);
+  if (k !== 0 && u.kind !== "guard" && open && S.tick - (u.artT ?? -999) < 24 && !footNear) P.back[u.id] = S.turn + 4;
+  if (P.back[u.id] > S.turn && !footNear) post.x -= dir * 260;
+  // The reserve, and a bold general's line, go in against enemy who are shaken or already fighting near the village.
+  if (u.morale > 55 && u.fatigue < 70 && (u.kind === "guard" || P.persona === "bold" || k >= 3)) {
+    const reach = u.kind === "guard" ? 500 : 280, shaky = u.kind === "guard" ? 55 : 45;
+    const weak = foe.filter(e => e.type !== "art" && hyp(e.x - v.x, e.y - v.y) < 500 && hyp(e.x - u.x, e.y - u.y) < reach && (e.morale < shaky || e.eng));
+    if (weak.length) { const t = weak.sort((p, q) => p.morale - q.morale)[0]; if (!same(u, t, "assault")) { if (u.form !== "column" && !cavNear(u, 350)) orderForm(S, u, "column"); orderAttack(S, u, t, "assault"); } return; }
+  }
   const inside = foe.filter(e => inVillage(v, e));
   if (inside.length && u.morale > 45 && u.fatigue < 85) {
     const t = inside.sort((p, q) => hyp(p.x - u.x, p.y - u.y) - hyp(q.x - u.x, q.y - u.y))[0];
@@ -1435,6 +1477,47 @@ function aiDefend(S, map, P, u, n, nd, foe, me, cavNear, same) {
   if (u.form !== "line" && !cavNear(u, 400) && u.kind !== "guard") orderForm(S, u, "line");
   if (u.order.kind !== "hold") orderHold(S, u);
 }
+/* Horse that would meet its target head on rides round to its flank first, then charges the next turn. */
+function flankAttack(S, map, P, u, t) {
+  const d = hyp(t.x - u.x, t.y - u.y);
+  if (aspect(t, u.x, u.y) !== "front" || d < 160 || t.form === "square") {
+    if (!(u.order.kind === "attack" && u.order.target === t.id)) orderAttack(S, u, t, "charge");
+    return;
+  }
+  const ax = -Math.sin(t.face), ay = Math.cos(t.face), sg = (u.x - t.x) * ax + (u.y - t.y) * ay >= 0 ? 1 : -1;
+  const p = snap(map, u.type, t.x + ax * sg * 380 - Math.cos(t.face) * 80, t.y + ay * sg * 380 - Math.sin(t.face) * 80);
+  if (u.order.kind !== "move" || !u.order.to || hyp(u.order.to.x - p.x, u.order.to.y - p.y) > 150) orderMove(S, map, u, p.x, p.y);
+}
+/*
+  Watching for danger: enemy on a unit's flank, enemy horse near the guns, enemy across a road a column is due by.
+  Each unit sent to meet a threat is busy for the rest of the turn.
+*/
+function aiThreats(S, map, side, P, me, foe, busy) {
+  const dir = side === 0 ? 1 : -1, by = (u) => (p, q) => hyp(p.x - u.x, p.y - u.y) - hyp(q.x - u.x, q.y - u.y);
+  // Turn to face enemy coming in on a flank.
+  for (const u of me) {
+    if (u.eng || busy.has(u.id) || u.type !== "inf" || u.form === "square" || u.formTo || u.order.kind === "attack" || u.order.kind === "move") continue;
+    const t = foe.filter(e => e.type !== "art" && !e.eng && hyp(e.x - u.x, e.y - u.y) < 420 && aspect(u, e.x, e.y) !== "front").sort(by(u))[0];
+    if (t) { orderHold(S, u, Math.atan2(t.y - u.y, t.x - u.x)); busy.add(u.id); }
+  }
+  // Enemy horse near the guns: our own horse rides at it, or the nearest foot closes up to cover the guns.
+  for (const g of me.filter(u => u.type === "art")) {
+    const c = foe.filter(e => e.type === "cav" && !e.eng && hyp(e.x - g.x, e.y - g.y) < 650).sort(by(g))[0];
+    if (!c) continue;
+    const mc = me.filter(u => u.type === "cav" && !u.eng && !busy.has(u.id) && u.fatigue < 70 && hyp(u.x - c.x, u.y - c.y) < 1100).sort(by(c))[0];
+    if (mc) { if (!(mc.order.kind === "attack" && mc.order.target === c.id)) orderAttack(S, mc, c, "charge"); busy.add(mc.id); continue; }
+    const fi = me.filter(u => u.type === "inf" && !u.eng && !busy.has(u.id) && u.id !== P.garrison && hyp(u.x - g.x, u.y - g.y) < 700 && hyp(u.x - g.x, u.y - g.y) > 200).sort(by(g))[0];
+    if (fi) { orderMove(S, map, fi, g.x - dir * 90, g.y + 70); busy.add(fi.id); }
+  }
+  // Enemy across the road one of our columns is due by: clear it before the column comes up.
+  for (const e of map.entries) {
+    if (e.side !== side || !S.pending.some(p => p.entry === map.entries.indexOf(e) && p.at - S.tick < 8 * TURN_TICKS)) continue;
+    const t = foe.filter(f => hyp(f.x - e.x, f.y - e.y) < 550).sort(by(e))[0];
+    if (!t) continue;
+    const u = me.filter(f => f.type !== "art" && !f.eng && !busy.has(f.id) && f.morale > 50 && f.id !== P.garrison && hyp(f.x - t.x, f.y - t.y) < 1500).sort(by(t))[0];
+    if (u) { const mode = u.type === "cav" ? "charge" : "engage"; if (!(u.order.kind === "attack" && u.order.target === t.id)) orderAttack(S, u, t, mode); busy.add(u.id); }
+  }
+}
 function aiTurn(S, map, side) {
   const P = S.ai[side] || (S.ai[side] = aiPlan(S, map, side));
   const me = S.units.filter(u => u.side === side && !u.gone && !u.routing);
@@ -1446,9 +1529,12 @@ function aiTurn(S, map, side) {
   const foeAt = (p, r) => foe.filter(e => hyp(e.x - p.x, e.y - p.y) < r);
   const same = (u, t, mode) => u.order.kind === "attack" && u.order.target === t.id && u.order.mode === mode;
   const cavNear = (u, r) => foe.some(e => e.type === "cav" && hyp(e.x - u.x, e.y - u.y) < r);
-  const stage = { x: home(P.point.x, 550), y: P.point.y };
-  const myWaves = S.waves.filter(w => w.side === side), mainDue = Math.min(...myWaves.map(w => w.turn));
+  const stage = P.stage || { x: home(P.point.x, 550), y: P.point.y };
+  const myWaves = S.waves.filter(w => w.side === side), mainDue = myWaves.length ? Math.min(...myWaves.map(w => w.turn)) : 1, lastDue = myWaves.length ? Math.max(...myWaves.map(w => w.turn)) : 1;
   const busy = new Set();
+  const per = P.persona || "bold";
+  // After an hour of fighting, prisoners tell what kind of general this is.
+  if (S.cmd && S.told && !S.told[side] && S.turn >= 13) { S.told[side] = true; log(S, 1 - side, `Prisoners say ${S.cmd[side].name} is ${PERSONAS[per].word}.`); }
 
   // Pull out of fights that are lost; feed fresh men into fights that are going badly.
   for (const f of S.fights) {
@@ -1456,7 +1542,9 @@ function aiTurn(S, map, side) {
     const against = f.p * (side === 0 ? -1 : 1);
     for (const id of f.m[side]) {
       const u = byId(S, id);
-      if (u && !u.gone && !u.routing && against > 70 && u.morale < 30) { u.order = { kind: "hold" }; orderMove(S, map, u, home(u.x, 300), u.y, u.face, true); }
+      // Defenders save their men for the next fight: a beaten unit comes out sooner.
+      const [pa, pm] = per === "cautious" ? [50, 45] : P.posture === "defend" ? (per === "bold" ? [70, 35] : [58, 40]) : per === "bold" ? [85, 25] : [70, 30];
+      if (u && !u.gone && !u.routing && against > pa && u.morale < pm) { u.order = { kind: "hold" }; orderMove(S, map, u, home(u.x, 300), u.y, u.face, true); }
     }
     if (against > 10) {
       const enemy = f.m[1 - side].map(id => byId(S, id)).filter(e => e && !e.gone && !e.routing);
@@ -1468,12 +1556,20 @@ function aiTurn(S, map, side) {
 
   // The main body is in place, or has waited long enough: go in. Never before the first division is up.
   const mainUnits = P.main.map(id => byId(S, id)).filter(u => u && !u.gone && !u.routing);
+  aiThreats(S, map, side, P, me, foe, busy);
+  if (P.scheme === "feint" && P.posture !== "defend" && P.feintStart == null && S.turn >= mainDue + 2) P.feintStart = S.turn;
   if (!P.assault && !defend && P.posture !== "defend" && S.turn >= mainDue + 3) {
     const ready = mainUnits.filter(u => hyp(u.x - stage.x, u.y - stage.y) < 260).length >= Math.ceil(mainUnits.length * .6);
-    if ((ready && S.turn - P.since >= 6) || S.turn - P.since >= (P.bold ? 14 : 18)) { P.assault = true; P.assaultTurn = S.turn; }
+    const [rs, to] = per === "cautious" ? [8, 20] : per === "bold" ? [4, 11] : [6, 15];
+    let go = (ready && S.turn - P.since >= rs) || S.turn - P.since >= to;
+    // A patient general waits for every column, unless the enemy is already badly hurt.
+    if (P.scheme === "patient" && S.turn < lastDue + 2 && theirs.idx < mine.idx + .12) go = false;
+    // A feint draws the enemy's eyes and reserves first; the real blow follows.
+    if (P.scheme === "feint" && (P.feintStart == null || S.turn < P.feintStart + 6)) go = false;
+    if (go) { P.assault = true; P.assaultTurn = S.turn; }
   }
   // A spent attack: choose a new point once the first has broken down.
-  if (P.assault && mainUnits.length < Math.ceil(P.main.length / 2) && S.turn - P.assaultTurn > 6) { const fresh = aiPlan(S, map, side); fresh.garrison = P.garrison; Object.assign(P, fresh); }
+  if (P.assault && mainUnits.length < Math.ceil(P.main.length / 2) && S.turn - P.assaultTurn > 6) { const fresh = aiPlan(S, map, side); fresh.garrison = P.garrison; fresh.feintStart = P.feintStart; Object.assign(P, fresh); }
 
   // The garrison for the village on the enemy's flank road.
   const gv = map.villages[P.garrisonAt ?? 0];
@@ -1519,20 +1615,35 @@ function aiTurn(S, map, side) {
     if (u.type === "cav") {
       const rest = { x: home(stage.x, 250), y: P.point.y + (u.kind === "light" ? (u.y < P.point.y ? -350 : 350) : 0) };
       if (u.fatigue > 60) { if (u.order.kind !== "move" && hyp(u.x - rest.x, u.y - rest.y) > 150) orderMove(S, map, u, rest.x, rest.y); continue; }
-      let best = null, bs = 0;
+      // Holding a position: ride out against guns that have come close with nothing to guard them, round their flank.
+      if (P.posture === "defend" && u.fatigue < 45) {
+        const g = foe.filter(e => e.type === "art" && e.form === "unlimbered" && e.abandoned == null && hyp(e.x - P.point.x, e.y - P.point.y) < 1100 && hyp(e.x - u.x, e.y - u.y) < 1200
+          && !foe.some(f => f.type !== "art" && hyp(f.x - e.x, f.y - e.y) < 280)).sort((p, q) => hyp(p.x - u.x, p.y - u.y) - hyp(q.x - u.x, q.y - u.y))[0];
+        if (g) { flankAttack(S, map, P, u, g); continue; }
+      }
+      // A cunning general's horse, and a bold general's against guns, go round to a flank rather than in at the front.
+      // Holding a position, horse stays close and charges only a sure thing.
+      const hold = P.posture === "defend";
+      const wide = per === "cunning" && !hold ? 1.8 : 1, need = hold ? 1.6 : per === "cautious" ? 1.6 : per === "bold" ? 1.1 : 1.3;
+      let best = null, bs = 0, bv = null;
       for (const e of foe) {
         const d = hyp(e.x - u.x, e.y - u.y);
-        if (d > 750 || e.form === "square" || e.formTo === "square" || e.abandoned != null) continue;
+        if (d > (wide > 1 ? 1000 : 750) || e.form === "square" || e.formTo === "square" || e.abandoned != null) continue;
+        if (hold && hyp(e.x - P.point.x, e.y - P.point.y) > 800) continue;
         const t = map.ter[cellAt(e.x, e.y)];
         if (t === TOWN || t === WOODS) continue;
         if (foe.some(g => g.type === "art" && g.form === "unlimbered" && g !== e && hyp(g.x - e.x, g.y - e.y) < 250)) continue;
-        const v = shockValues(S, map, u, e);
-        if (v.ratio < 1.3) continue;
-        let s = v.ratio * (e.type === "cav" && me.some(f => f.type !== "cav" && hyp(f.x - e.x, f.y - e.y) < 350) ? 1.6 : 1) * (e.morale < 45 ? 1.4 : 1) / (1 + d / 400);
-        if (!P.bold && e.type === "inf" && e.morale > 60 && v.aspect === "front") s *= .5;
-        if (s > bs) { bs = s; best = e; }
+        const v = shockValues(S, map, u, e), r = v.aspect === "front" && e.type !== "cav" ? v.ratio * wide : v.ratio;
+        if (r < need) continue;
+        let s = r * (e.type === "cav" && me.some(f => f.type !== "cav" && hyp(f.x - e.x, f.y - e.y) < 350) ? 1.6 : 1) * (e.morale < 45 ? 1.4 : 1) / (1 + d / 400);
+        if (per !== "bold" && wide === 1 && e.type === "inf" && e.morale > 60 && v.aspect === "front") s *= .5;
+        if (s > bs) { bs = s; best = e; bv = v; }
       }
-      if (best) { if (!same(u, best, "charge")) orderAttack(S, u, best, "charge"); continue; }
+      if (best) {
+        const round = !hold && bv.aspect === "front" && best.type !== "cav" && (per === "cunning" || (per === "bold" && best.type === "art"));
+        if (round) flankAttack(S, map, P, u, best); else if (!same(u, best, "charge")) orderAttack(S, u, best, "charge");
+        continue;
+      }
       // Light horse with nothing to charge rides forward to find the enemy.
       const scout = u.kind === "light" && !foe.length ? { x: lerp(u.x, P.point.x, .6), y: lerp(u.y, P.point.y, .6) } : rest;
       if (u.order.kind !== "move" && hyp(u.x - scout.x, u.y - scout.y) > 200) orderMove(S, map, u, scout.x, scout.y);
@@ -1554,6 +1665,11 @@ function aiTurn(S, map, side) {
       if (nd < 260 && !same(u, n, "engage")) orderAttack(S, u, n, "engage");
       else if (u.order.kind === "attack" && u.order.mode === "assault") orderHold(S, u);
       continue;
+    }
+    // The feint: the pinning brigades go in hard somewhere else, to draw the enemy's reserves away from the real point.
+    if (role === "pin" && P.scheme === "feint" && P.feintStart != null && S.turn < P.feintStart + 9 && u.morale > 50) {
+      const near = foeAt(P.feint, 900), [t] = nearest(u, near.length ? near : foe);
+      if (t) { if (u.form !== "column" && !cavNear(u, 350)) orderForm(S, u, "column"); if (!same(u, t, "assault")) orderAttack(S, u, t, "assault"); continue; }
     }
     if (role === "pin") {
       if (nd > 800) { if (u.form !== "column") orderForm(S, u, "column"); if (u.order.kind !== "move") orderMove(S, map, u, lerp(u.x, n.x, .5), lerp(u.y, n.y, .5)); }
@@ -2360,8 +2476,10 @@ function showPlan() {
     heights: "Pound the defenders with your guns before you go in. Threaten with horse to make them form square, then hit the squares with guns. Take the village before their reserve comes up.",
     race: "Your hussars are the only eyes you have at first. Use them to find the enemy, then rush your first brigade to the crossroads. Every hour there is worth three points.",
   };
+  const cmd = S.cmd[1 - PLAYER], told = S.told[1 - PLAYER];
   showDialog(`<h2>Battle plan</h2><p class="verdict">${esc(C.name)}</p>
     <div class="win">${winText()}</div>
+    <p><b>The enemy commander</b> is ${esc(cmd.name)}. ${told ? `Prisoners say ${esc(cmd.name.split(" ").pop())} is <b>${PERSONAS[cmd.persona].word}</b>. ${PERSONAS[cmd.persona].note}` : "Nobody knows yet what kind of general this is. Watch how the enemy moves: prisoners taken in the first hour will tell you more."}</p>
     <p><b>Advice.</b> ${tips[C.id] || ""}</p>
     <h3 style="margin:14px 0 2px;font-size:.95rem">Columns on the march</h3>
     <p style="font-size:.82rem;color:var(--ink-2);margin:2px 0">You have ${field} unit${field === 1 ? "" : "s"} on the field. Your columns come exactly on time if the road is clear. For the enemy, your scouts give only a rough hour.</p>
@@ -2401,6 +2519,9 @@ const GUIDE = {
     list: [["Steady", "Fights at full strength."], ["Shaken", "Fires worse."], ["Wavering", "Will not go forward, and may fall back on its own."], ["Routing", "Runs for the rear. Most routed units rally once they are clear of the enemy, weaker than before."], ["Fatigue", "Marching, charging and fighting tire men and horses. Rest brings them back."], ["Resolve", "The bars at the top. An army breaks when enough of it has run or fallen."]] },
   seeing: { name: "Seeing", intro: "You see only what your men see. The rest is fog.",
     list: [["Range", "Open ground is seen about a kilometre off, farther from a height."], ["Hiding", "Woods hide troops until the enemy is within about 160 m. Villages hide them until about 380 m. A crest hides what stands behind it."], ["Smoke", "Units that fire give themselves away."], ["Last seen", "Faded markers show where enemy units were last seen, and when."], ["Scouts", "Light horse is your best scout. Send it ahead to find the enemy."]] },
+  enemy: { name: "Enemy generals", intro: "Each battle, the enemy has a new commander, and one of three kinds of general. After an hour of fighting, prisoners tell you which. Until then, watch what the enemy does.",
+    list: Object.entries(PERSONAS).map(([k, p]) => [k[0].toUpperCase() + k.slice(1), p.note]),
+    tips: ["An attacking general also picks a plan for the day: straight at the objective, round one side of it, a slow build-up that waits for every column, or a feint first.", "A defending general holds the line behind the village, pulls back out of your guns' sight when shelled, sends horse at guns left without a guard, and strikes back at shaken units near the village.", "The enemy reacts to what it sees. It turns to face men on its flank, covers its guns from horse, and clears roads its columns will need. Hide your moves in woods and behind hills."] },
   winning: { name: "Winning", intro: "Every scenario ends at nightfall, at 19:00, or sooner if an army breaks.",
     list: [["Break them", "If the enemy army breaks, you win at once, whatever the scenario."], ["Village points", "In the crossroads and the race, each village scores points every hour you hold it. A village is held by whoever was last alone in it: you do not need to leave troops there."], ["Objectives", "In Hold the bridge and Storm the heights, the only thing that counts at nightfall is who holds the objective."], ["Columns", "Most of each army is still on the march at the start. Open the Battle plan to see when yours come."]] },
 };

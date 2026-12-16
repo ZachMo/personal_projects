@@ -885,6 +885,18 @@ pairs of guns. So a unit's shape shows its size and its formation.
 Turns are five minutes long, from 13:00 to nightfall at 19:00. You give orders, then both
 armies' orders play out together.
 
+**Campaign.** Five battles with one army, picked from the start screen. Each side keeps a
+roster of twelve units. After a battle, survivors gain experience (a little more if they
+won); men lost are replaced by recruits, which waters that experience down; a unit destroyed
+or whose guns are taken is raised again green. Before each battle you choose which unit takes
+each place in the order of battle (the advance guard, a later column, or a rest). The first
+battle is a race for the crossroads and the last is the crossroads. Between them, a win sends
+you on the attack (Strike first, Storm the heights) and a loss puts you on the defence (Hold
+the bridge, Hold on). The enemy keeps one commander for the whole war. Battles score +2 for a
+decisive victory down to −2 for a crushing defeat, and the last counts double. The total
+decides the end: unconditional surrender, the enemy asks for terms, you sue for peace, or
+total capitulation. The campaign saves in the browser at the end of every turn.
+
 **Six scenarios.** Pick one on the start screen:
 
 - **The crossroads:** a meeting battle. Both armies come up by road. Break the enemy, or hold

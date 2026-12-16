@@ -885,7 +885,7 @@ pairs of guns. So a unit's shape shows its size and its formation.
 Turns are five minutes long, from 13:00 to nightfall at 19:00. You give orders, then both
 armies' orders play out together.
 
-**Four scenarios.** Pick one on the start screen:
+**Six scenarios.** Pick one on the start screen:
 
 - **The crossroads:** a meeting battle. Both armies come up by road. Break the enemy, or hold
   more village points at nightfall.
@@ -896,6 +896,10 @@ armies' orders play out together.
   and they have a reserve on the march. Take the village by nightfall.
 - **Race for the crossroads:** only scouts start on the field. Every brigade comes by road,
   and the crossroads scores three points an hour.
+- **Strike first:** your corps is on the field, and the enemy has only an advance guard. But
+  their army comes up all afternoon and ends the larger. Win early, then hold what you took.
+- **Hold on:** the same battle from the other side. You start outnumbered three to one. Give
+  ground slowly until your columns come up, then strike back.
 
 The start screen says only how to win. **Battle plan** shows your objective and when every
 column is due. The **Guide** has one tab for each topic: controls, orders, infantry, cavalry,
@@ -908,7 +912,9 @@ a plan for the day: straight at the objective, round one side of it, a slow buil
 waits for every column, or a feint somewhere else first. A defending general pulls back out
 of your guns' sight when shelled, sends horse at guns left without a guard, and strikes back
 at shaken units near the village. Every general reacts to what it can see. It turns to face
-men on its flank, covers its guns from horse, and clears roads its columns will need.
+men on its flank, covers its guns from horse, and clears roads its columns will need. A
+general who is outnumbered until its army comes up waits on the defensive, then attacks. A
+general who came early attacks at once, then holds what it took.
 
 **Cavalry against guns.** Horse that charges a ready battery head on takes heavy canister and
 can be thrown back. From the side, or against guns hitched up to move, it overruns them

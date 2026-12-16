@@ -554,6 +554,29 @@ const MEETING_ARMY = {
     { name: "guard", road: "main", turn: [30, 38], units: [["guard", "Guard Grenadiers", "column", 3]] },
   ],
 };
+/* Uneven armies: one is all here at the start, the other comes up all afternoon and ends the stronger. */
+const EARLY_ARMY = {
+  field: [
+    [["line", "1st Brigade", "line", 2], { d: 650, f: .3 }], [["line", "2nd Brigade", "line", 2], { d: 650, f: .65 }],
+    [["line", "3rd Brigade", "column", 1], { d: 420, f: .48 }],
+    [["foot6", "6-pdr Battery", "unlimbered"], { d: 740, f: .48 }], [["foot12", "12-pdr Battery", "unlimbered"], { d: 520, f: .3 }],
+    [["light", "Hussars", "line"], { d: 560, f: .85 }], [["heavy", "Cuirassiers", "column"], { d: 360, f: .6 }],
+  ],
+  waves: [
+    { name: "division", road: "main", turn: [26, 32], units: [["militia", "Militia Brigade", "column", 0], ["foot6", "6-pdr Battery", "limbered"]] },
+  ],
+};
+const LATE_ARMY = {
+  field: [
+    [["line", "1st Brigade", "line", 2], { d: 650, f: .45 }],
+    [["foot6", "6-pdr Battery", "unlimbered"], { d: 740, f: .55 }], [["light", "Hussars", "line"], { d: 520, f: .7 }],
+  ],
+  waves: [
+    { name: "division", road: "main", turn: [15, 19], units: [["line", "2nd Brigade", "column", 2], ["line", "3rd Brigade", "column", 1], ["foot12", "12-pdr Battery", "limbered"]] },
+    { name: "division", road: "flank", turn: [24, 30], units: [["line", "4th Brigade", "column", 1], ["heavy", "Cuirassiers", "column"], ["light", "Chasseurs", "column"]] },
+    { name: "guard", road: "main", turn: [34, 40], units: [["guard", "Guard Grenadiers", "column", 3], ["foot6", "6-pdr Battery", "limbered"]] },
+  ],
+};
 const SCENARIOS = [
   {
     id: "meeting", name: "The crossroads", kind: "Meeting battle",
@@ -625,6 +648,18 @@ const SCENARIOS = [
         { name: "guard", road: "main", turn: [32, 38], units: [["guard", "Guard Grenadiers", "column", 3]] },
       ],
     })),
+  },
+  {
+    id: "strike", name: "Strike first", kind: "Ahead now, behind later",
+    blurb: "Your corps is on the field and the enemy has only an advance guard. But their whole army is on the march behind it. Win the day before they all come up.",
+    win: "points", values: [3, 1, 1], ai: ["attack", "wait"], early: 0,
+    armies: [EARLY_ARMY, LATE_ARMY],
+  },
+  {
+    id: "holdon", name: "Hold on", kind: "Behind now, ahead later",
+    blurb: "You have only an advance guard, and a whole enemy corps is already on the field. Your army is on the march. Give ground slowly, keep your men together, and strike back when it comes up.",
+    win: "points", values: [3, 1, 1], ai: ["wait", "attack"], early: 1,
+    armies: [LATE_ARMY, EARLY_ARMY],
   },
 ];
 const scenarioOf = (S) => SCENARIOS.find(c => c.id === S.sc) || SCENARIOS[0];
@@ -1396,7 +1431,12 @@ function judge(S, map) {
   The Guard waits for the moment; the horse waits for a broken or unwary enemy, and to meet the enemy's horse.
   It sees only what any general on this field would see, and gives the same orders the player can.
 */
-function aiPlan(S, map, side) {
+/* When a waiting general goes over to the attack: once the last line division is up, or the enemy is badly hurt. */
+function waitEnd(S, side) {
+  const ws = S.waves.filter(w => w.side === side && !/Guard/.test(w.name) && w.name !== "the Guard");
+  return ws.length ? Math.max(...ws.map(w => w.turn)) + 2 : 1;
+}
+function aiPlan(S, map, side, force) {
   const me = S.units.filter(u => u.side === side && !u.gone), foe = S.units.filter(u => u.side !== side && !u.gone && S.seen[side].includes(u.id));
   const bands = [[0, 700], [700, 1300], [1300, H]];
   const str = bands.map(([a, b]) => foe.filter(u => u.y >= a && u.y < b).reduce((s, u) => s + (u.type === "art" ? u.guns * 60 : u.men), 0));
@@ -1406,7 +1446,9 @@ function aiPlan(S, map, side) {
     if (val < bs) { bs = val; best = k; }
   });
   const [y0, y1] = bands[best];
-  const C = scenarioOf(S), posture = C.ai[side];
+  const C = scenarioOf(S);
+  // A general who is waiting for the army to come up stands on the defensive until it does.
+  const posture = force || (C.ai[side] === "wait" ? (S.turn < waitEnd(S, side) ? "defend" : "attack") : C.ai[side]);
   const vil = C.win === "hold" ? map.villages[map.obj] : map.villages.filter(v => v.y >= y0 && v.y < y1).sort((p, q) => Math.abs(p.x - W / 2) - Math.abs(q.x - W / 2))[0];
   const point = vil ? { x: vil.x, y: vil.y } : { x: W / 2, y: (y0 + y1) / 2 };
   const inf = me.filter(u => u.type === "inf" && u.kind !== "guard").sort((p, q) => hyp(p.x - point.x, p.y - point.y) - hyp(q.x - point.x, q.y - point.y));
@@ -1422,9 +1464,11 @@ function aiPlan(S, map, side) {
   */
   const persona = (S.cmd && S.cmd[side].persona) || "bold";
   if (!S.scheme) S.scheme = [null, null];
+  if (S.scheme[side] === "deep" && posture !== "defend") S.scheme[side] = null;
   if (!S.scheme[side]) {
     const pick = (xs) => xs[Math.floor(rand(S) * xs.length)];
     S.scheme[side] = posture === "defend" ? "deep"
+      : C.early === side ? pick({ cautious: ["direct", "flank"], bold: ["direct", "direct", "flank"], cunning: ["feint", "flank"] }[persona])
       : pick({ cautious: ["patient", "patient", "direct", "flank"], bold: ["direct", "direct", "flank", "feint"], cunning: ["feint", "feint", "flank", "patient"] }[persona]);
   }
   const scheme = S.scheme[side], dir = side === 0 ? 1 : -1;
@@ -1435,7 +1479,15 @@ function aiPlan(S, map, side) {
   }
   const others = bands.map(([a, b]) => ({ x: W / 2, y: (a + b) / 2 })).filter((q, k) => k !== best);
   const feint = others[Math.floor(rand(S) * others.length)];
-  return { posture, persona, scheme, obj: map.obj, point, stage, feint, band: best, main: inf.slice(0, cut).map(u => u.id), pin: inf.slice(cut).map(u => u.id), assault: false, since: S.turn,
+  // The ground it waits on: the village nearest its own edge on its own half, or else a rise 900 m out.
+  let ground = null;
+  if (posture === "defend" && C.win !== "hold") {
+    const own = map.villages.map((v, k) => ({ v, k })).filter(({ v }) => side === 0 ? v.x < W / 2 + 100 : v.x > W / 2 - 100)
+      .sort((p, q) => Math.abs(p.v.x - (side === 0 ? 0 : W)) - Math.abs(q.v.x - (side === 0 ? 0 : W)))[0];
+    ground = own ? { x: own.v.x, y: own.v.y, r: own.v.r } : { x: side === 0 ? 900 : W - 900, y: clamp(H / 2, 200, riverAt(map, side === 0 ? 900 : W - 900) - 200), r: 90 };
+    point.x = ground.x; point.y = ground.y;
+  }
+  return { posture, persona, scheme, obj: map.obj, ground, point, stage, feint, band: best, main: inf.slice(0, cut).map(u => u.id), pin: inf.slice(cut).map(u => u.id), assault: false, since: S.turn,
            garrisonAt, garrison: null, back: {}, fl: {} };
 }
 /*
@@ -1443,7 +1495,7 @@ function aiPlan(S, map, side) {
   behind. Anyone who gets into the village is thrown out with the bayonet.
 */
 function aiDefend(S, map, P, u, n, nd, foe, me, cavNear, same) {
-  const v = map.villages[P.obj], dir = u.side === 0 ? 1 : -1, toward = u.side === 0 ? 0 : Math.PI;
+  const v = P.ground || map.villages[P.obj], dir = u.side === 0 ? 1 : -1, toward = u.side === 0 ? 0 : Math.PI;
   // Each brigade keeps the post it was first given, so a loss elsewhere does not set the whole line walking.
   P.slots = P.slots || {};
   if (P.slots[u.id] == null) { const used = Object.values(P.slots); let k = 0; while (used.includes(k)) k++; P.slots[u.id] = k; }
@@ -1530,12 +1582,25 @@ function aiTurn(S, map, side) {
   const same = (u, t, mode) => u.order.kind === "attack" && u.order.target === t.id && u.order.mode === mode;
   const cavNear = (u, r) => foe.some(e => e.type === "cav" && hyp(e.x - u.x, e.y - u.y) < r);
   const stage = P.stage || { x: home(P.point.x, 550), y: P.point.y };
-  const myWaves = S.waves.filter(w => w.side === side), mainDue = myWaves.length ? Math.min(...myWaves.map(w => w.turn)) : 1, lastDue = myWaves.length ? Math.max(...myWaves.map(w => w.turn)) : 1;
+  const myWaves = S.waves.filter(w => w.side === side), mainDue = scenarioOf(S).early === side || !myWaves.length ? 1 : Math.min(...myWaves.map(w => w.turn)), lastDue = myWaves.length ? Math.max(...myWaves.map(w => w.turn)) : 1;
   const busy = new Set();
   const per = P.persona || "bold";
   // After an hour of fighting, prisoners tell what kind of general this is.
   if (S.cmd && S.told && !S.told[side] && S.turn >= 13) { S.told[side] = true; log(S, 1 - side, `Prisoners say ${S.cmd[side].name} is ${PERSONAS[per].word}.`); }
 
+  // A waiting general goes over to the attack once the army is up, or sooner if the enemy is badly hurt.
+  if (P.ground && (S.turn >= waitEnd(S, side) || (theirs.idx > mine.idx + .15 && S.turn >= mainDue + 3))) {
+    if (scenarioOf(S).ai[side] === "wait") { const fresh = aiPlan(S, map, side, "attack"); Object.assign(P, fresh, { slots: null, since: S.turn - 4 }); log(S, 1 - side, "Scouts report the enemy forming to attack."); }
+  }
+  // The army that came early has had its hour. Once the enemy's columns are all up, hold the best village it has taken.
+  if (scenarioOf(S).early === side && P.posture === "attack" && !P.dug && S.turn >= waitEnd(S, 1 - side) && theirs.idx < mine.idx + .1) {
+    const held = map.villages.map((v, k) => ({ v, k })).filter(({ k }) => S.holders[k] === side)
+      .sort((p, q) => q.v.value - p.v.value || Math.abs(p.v.x - W / 2) - Math.abs(q.v.x - W / 2))[0];
+    const fresh = aiPlan(S, map, side, "defend"), v = held ? held.v : null;
+    fresh.ground = v ? { x: v.x, y: v.y, r: v.r } : { x: side === 0 ? 900 : W - 900, y: H / 2 - 150, r: 90 };
+    fresh.point = { x: fresh.ground.x, y: fresh.ground.y };
+    Object.assign(P, fresh, { slots: null, dug: true });
+  }
   // Pull out of fights that are lost; feed fresh men into fights that are going badly.
   for (const f of S.fights) {
     if (!f.m[side].length) continue;
@@ -1560,7 +1625,9 @@ function aiTurn(S, map, side) {
   if (P.scheme === "feint" && P.posture !== "defend" && P.feintStart == null && S.turn >= mainDue + 2) P.feintStart = S.turn;
   if (!P.assault && !defend && P.posture !== "defend" && S.turn >= mainDue + 3) {
     const ready = mainUnits.filter(u => hyp(u.x - stage.x, u.y - stage.y) < 260).length >= Math.ceil(mainUnits.length * .6);
-    const [rs, to] = per === "cautious" ? [8, 20] : per === "bold" ? [4, 11] : [6, 15];
+    // With the whole army already up and the enemy's still coming, every hour of waiting is an hour lost.
+    const [rs, to] = scenarioOf(S).early === side ? (per === "cautious" ? [4, 9] : per === "bold" ? [2, 5] : [3, 7])
+      : per === "cautious" ? [8, 20] : per === "bold" ? [4, 11] : [6, 15];
     let go = (ready && S.turn - P.since >= rs) || S.turn - P.since >= to;
     // A patient general waits for every column, unless the enemy is already badly hurt.
     if (P.scheme === "patient" && S.turn < lastDue + 2 && theirs.idx < mine.idx + .12) go = false;
@@ -1569,7 +1636,7 @@ function aiTurn(S, map, side) {
     if (go) { P.assault = true; P.assaultTurn = S.turn; }
   }
   // A spent attack: choose a new point once the first has broken down.
-  if (P.assault && mainUnits.length < Math.ceil(P.main.length / 2) && S.turn - P.assaultTurn > 6) { const fresh = aiPlan(S, map, side); fresh.garrison = P.garrison; fresh.feintStart = P.feintStart; Object.assign(P, fresh); }
+  if (P.assault && mainUnits.length < Math.ceil(P.main.length / 2) && S.turn - P.assaultTurn > 6) { const fresh = aiPlan(S, map, side, P.posture); fresh.garrison = P.garrison; fresh.feintStart = P.feintStart; Object.assign(P, fresh); }
 
   // The garrison for the village on the enemy's flank road.
   const gv = map.villages[P.garrisonAt ?? 0];
@@ -1655,7 +1722,14 @@ function aiTurn(S, map, side) {
     const role = u.kind === "guard" ? "guard" : P.main.includes(u.id) ? "main" : "pin";
     if (!n) {
       // Nobody in sight: the main body to its ground, everyone else up toward the point.
-      const spot = role === "main" || role === "guard" ? stage : { x: lerp(u.x, P.point.x, .5), y: lerp(u.y, P.point.y, .5) };
+      // Once the attack is on, go and find them: toward the enemy's own villages, where an army that is waiting will be.
+      let spot = role === "main" || role === "guard" ? stage : { x: lerp(u.x, P.point.x, .5), y: lerp(u.y, P.point.y, .5) };
+      if (P.assault && role !== "guard") {
+        const theirs = map.villages.filter(v => (side === 0 ? v.x > W / 2 - 100 : v.x < W / 2 + 100) && hyp(v.x - u.x, v.y - u.y) > 250 && (v.x - u.x) * dir > -100)
+          .sort((p, q) => hyp(p.x - u.x, p.y - u.y) - hyp(q.x - u.x, q.y - u.y))[0];
+        const far = theirs || { x: side === 0 ? W - 900 : 900, y: u.y };
+        spot = { x: lerp(u.x, far.x, .7), y: lerp(u.y, far.y, .7) };
+      }
       if (u.form !== "column") orderForm(S, u, "column");
       if (u.order.kind !== "move" && hyp(u.x - spot.x, u.y - spot.y) > 150) orderMove(S, map, u, spot.x, spot.y, side === 0 ? 0 : Math.PI);
       continue;
@@ -2474,6 +2548,8 @@ function showPlan() {
     meeting: "Get to the villages first, and hold the road your flank division comes by. Block the enemy's flank road and their division must fight its way in.",
     bridge: "Men coming off a bridge fight at half strength. Hold the near end, keep your guns where they can reach the bridge, and do not let the enemy across before your help comes.",
     heights: "Pound the defenders with your guns before you go in. Threaten with horse to make them form square, then hit the squares with guns. Take the village before their reserve comes up.",
+    strike: "Find their advance guard and smash it before the first enemy column comes up, about 14:15. Take the crossroads and bank its points. When the enemy army is all up, stop attacking: hold what you took and keep your army together.",
+    holdon: "Do not fight for ground you cannot keep. Fall back slowly toward your columns, and make the enemy pay for every step with guns and woods. Your army comes up through the afternoon. Strike back when it is all here.",
     race: "Your hussars are the only eyes you have at first. Use them to find the enemy, then rush your first brigade to the crossroads. Every hour there is worth three points.",
   };
   const cmd = S.cmd[1 - PLAYER], told = S.told[1 - PLAYER];
@@ -2521,9 +2597,9 @@ const GUIDE = {
     list: [["Range", "Open ground is seen about a kilometre off, farther from a height."], ["Hiding", "Woods hide troops until the enemy is within about 160 m. Villages hide them until about 380 m. A crest hides what stands behind it."], ["Smoke", "Units that fire give themselves away."], ["Last seen", "Faded markers show where enemy units were last seen, and when."], ["Scouts", "Light horse is your best scout. Send it ahead to find the enemy."]] },
   enemy: { name: "Enemy generals", intro: "Each battle, the enemy has a new commander, and one of three kinds of general. After an hour of fighting, prisoners tell you which. Until then, watch what the enemy does.",
     list: Object.entries(PERSONAS).map(([k, p]) => [k[0].toUpperCase() + k.slice(1), p.note]),
-    tips: ["An attacking general also picks a plan for the day: straight at the objective, round one side of it, a slow build-up that waits for every column, or a feint first.", "A defending general holds the line behind the village, pulls back out of your guns' sight when shelled, sends horse at guns left without a guard, and strikes back at shaken units near the village.", "The enemy reacts to what it sees. It turns to face men on its flank, covers its guns from horse, and clears roads its columns will need. Hide your moves in woods and behind hills."] },
+    tips: ["An attacking general also picks a plan for the day: straight at the objective, round one side of it, a slow build-up that waits for every column, or a feint first.", "A defending general holds the line behind the village, pulls back out of your guns' sight when shelled, sends horse at guns left without a guard, and strikes back at shaken units near the village.", "A general who is outnumbered until its columns come up stands on the defensive and waits. When its army is all up, it attacks: scouts report it forming. A general who came early attacks at once, and holds what it took once your army is all up.", "The enemy reacts to what it sees. It turns to face men on its flank, covers its guns from horse, and clears roads its columns will need. Hide your moves in woods and behind hills."] },
   winning: { name: "Winning", intro: "Every scenario ends at nightfall, at 19:00, or sooner if an army breaks.",
-    list: [["Break them", "If the enemy army breaks, you win at once, whatever the scenario."], ["Village points", "In the crossroads and the race, each village scores points every hour you hold it. A village is held by whoever was last alone in it: you do not need to leave troops there."], ["Objectives", "In Hold the bridge and Storm the heights, the only thing that counts at nightfall is who holds the objective."], ["Columns", "Most of each army is still on the march at the start. Open the Battle plan to see when yours come."]] },
+    list: [["Break them", "If the enemy army breaks, you win at once, whatever the scenario."], ["Village points", "In the crossroads, the race, Strike first and Hold on, each village scores points every hour you hold it. A village is held by whoever was last alone in it: you do not need to leave troops there."], ["Uneven armies", "In Strike first and Hold on, one army is all on the field at 13:00 and the other comes up by road all afternoon, until it is the larger. The early army must win before then, or hold what it has. The late army must last until it is strong."], ["Objectives", "In Hold the bridge and Storm the heights, the only thing that counts at nightfall is who holds the objective."], ["Columns", "Most of each army is still on the march at the start. Open the Battle plan to see when yours come."]] },
 };
 function showHelp(topic = "controls") {
   const t = GUIDE[topic];

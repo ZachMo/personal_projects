@@ -168,6 +168,18 @@
   .xp i { display: block; height: 100%; background: var(--gold); }
   .after { font-size: .84rem; margin: 4px 0; padding-left: 18px; } .after li { margin: 2px 0; }
   .up { color: var(--good); } .down { color: var(--bad); }
+  .diffs { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: .84rem; }
+  .diffs button { background: var(--paper-2); border: 1px solid var(--line); border-radius: 3px; padding: 3px 10px; font-size: .84rem; }
+  .diffs button.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  .diffs span { color: var(--ink-2); font-style: italic; font-size: .78rem; }
+  .wxline { font-size: .86rem; margin: 6px 0; }
+  /* ── The map after the battle ── */
+  #afterBar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+    background: rgba(241,232,208,.96); border: 1px solid #8a7550; border-radius: 4px; padding: 8px 12px; box-shadow: 0 6px 20px rgba(0,0,0,.4); z-index: 5; }
+  #afterBar input { width: min(380px, 40vw); }
+  #afterBar b { font-variant-numeric: tabular-nums; min-width: 44px; }
+  #afterBar span { font-size: .78rem; color: var(--ink-2); }
+  #afterBar button { background: var(--paper-2); border: 1px solid var(--line); border-radius: 3px; padding: 4px 10px; }
 </style>
 </head>
 <body>
@@ -182,14 +194,18 @@
     </div>
     <button class="hbtn" id="speedBtn" title="Playback speed">Speed 1×</button>
     <button class="hbtn" id="skipBtn" title="Finish this turn at once" hidden>Skip ▸▸</button>
+    <button class="hbtn" id="replayBtn" title="Watch the last turn again" hidden>↺ Replay turn</button>
     <button class="hbtn" id="planBtn" title="Your objective, and when each column comes up">Battle plan</button>
     <button class="hbtn" id="helpBtn" title="Controls, troops, ground and the rules">? Guide</button>
+    <button class="hbtn" id="musicBtn" title="Music on or off">♪ On</button>
     <button class="hbtn" id="menuBtn" title="Choose another battle, or the campaign">Menu</button>
     <button class="go" id="endBtn">End turn</button>
   </header>
   <main id="stage">
     <canvas id="map"></canvas>
     <div id="banner" hidden></div>
+    <div id="afterBar" hidden><button id="aPlay">▶ Play</button><input type="range" id="aT" min="0" max="72" value="0"><b id="aClock">13:00</b>
+      <span>Lines show where each unit went; bold for the last hour. A burst marks where a fight began, a grey cross where a unit was lost.</span><button id="aBack">Result</button></div>
     <div id="tip" hidden></div>
   </main>
   <aside id="side"></aside>
@@ -767,8 +783,56 @@ function campOutcome(c) {
   return { total, ...CAMP_ENDS.find(e => total >= e.min) };
 }
 
+/* ───────── Difficulty and weather ───────── */
+const DIFFS = {
+  easy: { name: "Easy", note: "The enemy fires and fights a little worse than its experience says, and your army stands a little longer.", eff: .78, brk: [.04, 0] },
+  normal: { name: "Normal", note: "Even armies, as the scenario sets them.", eff: 1, brk: [0, 0] },
+  hard: { name: "Hard", note: "The enemy fires and fights a little better than its experience says, and its army stands a little longer.", eff: 1.25, brk: [0, .04] },
+};
+const WEATHER = {
+  clear: { name: "Clear", note: "Clear skies. You can see a long way. A breeze carries the powder smoke off.", sight: 1, inf: 1, art: 1, keep: .89 },
+  overcast: { name: "Overcast", note: "Grey skies and heavy air. You see less far, and powder smoke hangs about.", sight: .85, inf: 1, art: 1, keep: .93 },
+  rain: { name: "Rain", note: "Rain. Wet powder makes muskets misfire, and you cannot see far. Smoke clears fast.", sight: .6, inf: .6, art: .85, keep: .78 },
+  mist: { name: "Morning mist", note: "Mist lies on the valley. You see little until it lifts, by about 14:30.", sight: .35, inf: 1, art: 1, keep: .91 },
+};
+/* How far each side can see now, against a clear day: the weather, mist that lifts, and dusk from 18:00. */
+function sightMul(S) {
+  const w = S.wx || { kind: "clear" };
+  let m = w.kind === "mist" ? lerp(.35, 1, clamp(S.tick / (18 * TURN_TICKS), 0, 1)) : WEATHER[w.kind].sight;
+  return m * (1 - .45 * clamp((S.tick - 60 * TURN_TICKS) / (12 * TURN_TICKS), 0, 1));
+}
+/*
+  Powder smoke. Every shot leaves smoke in the 50 m square where it was fired. Every 30 seconds the wind carries it
+  on and it thins; still, wet or misty air changes how long it lasts. Thick smoke hides what is behind it.
+*/
+function puff(S, x, y, a) { if (S.smoke) { const c = cellAt(x, y); S.smoke[c] = Math.min(3, S.smoke[c] + a); } }
+function driftSmoke(S) {
+  const sm = S.smoke, w = S.wx, keep = WEATHER[w.kind].keep, next = new Array(sm.length).fill(0);
+  const mx = Math.cos(w.wa) * w.ws * 30 / CELL, my = Math.sin(w.wa) * w.ws * 30 / CELL;
+  const fx = Math.min(.8, Math.abs(mx)), fy = Math.min(.8, Math.abs(my)), dx = Math.sign(mx), dy = Math.sign(my);
+  const put = (i, j, a) => { if (i >= 0 && i < GW && j >= 0 && j < GH) next[j * GW + i] += a; };
+  for (let c = 0; c < sm.length; c++) {
+    const v = sm[c] * keep;
+    if (v < .02) continue;
+    const i = c % GW, j = (c / GW) | 0, stay = v * (1 - fx) * (1 - fy);
+    put(i, j, stay * .8);
+    put(i - 1, j, stay * .05); put(i + 1, j, stay * .05); put(i, j - 1, stay * .05); put(i, j + 1, stay * .05);
+    put(i + dx, j, v * fx * (1 - fy)); put(i, j + dy, v * (1 - fx) * fy); put(i + dx, j + dy, v * fx * fy);
+  }
+  for (let c = 0; c < next.length; c++) next[c] = next[c] < .02 ? 0 : Math.round(next[c] * 100) / 100;
+  S.smoke = next;
+}
+/* How much smoke lies between two points. */
+function smokeOn(S, x0, y0, x1, y1) {
+  if (!S.smoke) return 0;
+  const d = hyp(x1 - x0, y1 - y0), n = Math.max(1, Math.floor(d / 40));
+  let sum = 0;
+  for (let k = 1; k < n; k++) sum += S.smoke[cellAt(lerp(x0, x1, k / n), lerp(y0, y1, k / n))];
+  return sum * .8;
+}
+
 /* ───────── A battle ───────── */
-function newBattle(seed, sc = "meeting", camp = null) {
+function newBattle(seed, sc = "meeting", camp = null, diff = "normal") {
   const C = SCENARIOS.find(c => c.id === sc) || SCENARIOS[0];
   const map = makeMap(seed);
   scenarioMap(map, C);
@@ -780,7 +844,18 @@ function newBattle(seed, sc = "meeting", camp = null) {
   // In a campaign the enemy has one commander for the whole war, and once prisoners have named the kind, you know it.
   if (camp) { S.camp = true; S.cmd[1] = { ...camp.cmd }; S.told[1] = !!camp.known; }
   // Troops holding a position have had all morning to choose their ground: they start set.
+  S.brk = [BREAK, BREAK];
   if (C.win === "hold") { for (const u of S.units) if (u.side === C.holder) u.setT = SET_TICKS; S.brk = [0, 1].map(s => s === C.holder ? .78 : BREAK); }
+  // Difficulty: the enemy's troops are greener or better, and each army stands a little longer or shorter.
+  const D = DIFFS[diff] || DIFFS.normal;
+  S.diff = diff in DIFFS ? diff : "normal";
+  S.eff = [1, D.eff];
+  S.brk = S.brk.map((b, k) => b + D.brk[k]);
+  // The weather, and the wind that carries the powder smoke.
+  const wr = rand(S);
+  S.wx = { kind: wr < .45 ? "clear" : wr < .7 ? "overcast" : wr < .85 ? "rain" : "mist", wa: rand(S) * 2 * Math.PI, ws: 1 + rand(S) * 3 };
+  S.smoke = new Array(GW * GH).fill(0);
+  S.track = {}; S.clash = [];
   return { S, map };
 }
 /* What a scenario changes on the map: what the villages are worth, whose road is whose, and where each side may deploy. */
@@ -1062,7 +1137,7 @@ function atCrossing(map, u) {
 function shockValues(S, map, a, d) {
   const k = KINDS[a.kind];
   let att = Math.sqrt(a.men) * (a.type === "cav" ? k.shock : a.type === "inf" ? (a.form === "column" ? 1.3 : a.form === "line" ? .8 : .3) : .2);
-  att *= a.morale / 100 * EXP_F[a.exp] * (1 - a.fatigue / 200) * (1 - a.disorder * .5);
+  att *= a.morale / 100 * EXP_F[a.exp] * (1 - a.fatigue / 200) * (1 - a.disorder * .5) * (S.eff ? S.eff[a.side] : 1);
   att *= 1 + clamp((elevAt(map, a.x, a.y) - elevAt(map, d.x, d.y)) / 40, -.2, .2);    // downhill helps
   if (atCrossing(map, a)) att *= .55;                                                  // men coming off a bridge or out of a ford
   let df;
@@ -1074,7 +1149,7 @@ function shockValues(S, map, a, d) {
   const t = map.ter[cellAt(d.x, d.y)];
   if (t === TOWN) df *= a.type === "cav" ? 3 : 1.9; else if (t === WOODS) df *= a.type === "cav" ? 2.2 : 1.4;
   if (isSet(d)) df *= 1.25;
-  const def = Math.sqrt(d.men) * df * d.morale / 100 * EXP_F[d.exp] * (1 - d.fatigue / 250) * (1 - d.disorder * .5);
+  const def = Math.sqrt(d.men) * df * d.morale / 100 * EXP_F[d.exp] * (1 - d.fatigue / 250) * (1 - d.disorder * .5) * (S.eff ? S.eff[d.side] : 1);
   // The last volley a steady line or square fires into men coming at it.
   let volley = 0;
   if (d.type === "inf" && !d.formTo && asp === "front" && d.form !== "column") volley = .35 * (d.form === "square" ? .6 : 1) * EXP_F[d.exp] * d.morale / 100;
@@ -1108,7 +1183,7 @@ function shock(S, map, a, d) {
 function joinFight(S, a, d, push, asp = "front") {
   let f = fightOf(S, d) || fightOf(S, a);
   const fresh = !f;
-  if (fresh) { f = { id: S.next++, m: [[], []], p: 0, next: S.tick + ROUND, start: S.tick, came: [] }; S.fights.push(f); }
+  if (fresh) { f = { id: S.next++, m: [[], []], p: 0, next: S.tick + ROUND, start: S.tick, came: [] }; S.fights.push(f); if (S.clash) S.clash.push([S.turn, Math.round((a.x + d.x) / 2), Math.round((a.y + d.y) / 2)]); }
   for (const u of [a, d]) if (!f.m[u.side].includes(u.id)) f.m[u.side].push(u.id);
   if (!f.came.includes(a.id)) f.came.push(a.id);
   // Caught on the march or going back: it stands and fights. Only a fresh order to fall back takes it out.
@@ -1301,6 +1376,10 @@ function fire(S, map, live) {
     } else cas = u.men * FIRE[u.form] * .0012 * clamp((230 - c.d) / 170, 0, 1);
     cas *= EXP_F[u.exp] * (1 - u.fatigue / 300) * (u.morale < 35 ? .5 : u.morale < 60 ? .75 : 1) * (1 - u.disorder * .5) * (u.moved ? .4 : 1) * (u.formTo ? .3 : 1);
     cas *= exposure(c.e, art) * cover(map, c.e, art) * (atCrossing(map, c.e) ? 1.4 : 1) * (isSet(u) ? 1.15 : 1) * (.7 + rand(S) * .6);
+    // Wet powder, and firing blind into smoke.
+    const wx = WEATHER[(S.wx && S.wx.kind) || "clear"];
+    cas *= (art ? wx.art : wx.inf) / (1 + .25 * smokeOn(S, u.x, u.y, c.p.x, c.p.y)) * (S.eff ? S.eff[u.side] : 1);
+    puff(S, u.x + Math.cos(u.face) * 25, u.y + Math.sin(u.face) * 25, art ? .08 : .045);
     u.fireT = S.tick;
     const h = hits.get(c.e.id) || { cas: 0, art: 0, flank: false };
     h.cas += cas; h.art += art ? cas : 0; h.flank = h.flank || aspect(c.e, u.x, u.y) !== "front";
@@ -1439,7 +1518,7 @@ function step(S, map) {
   sight(S, map);
   fire(S, map, live);
   morale(S, map, live);
-  if (S.tick % 6 === 0) holdVillages(S, map);
+  if (S.tick % 6 === 0) { holdVillages(S, map); if (S.smoke) driftSmoke(S); }
   S.tick++;
 }
 
@@ -1449,14 +1528,16 @@ function step(S, map) {
   seen only close to; men in a village a little farther. Woods, houses and the crest of a hill block the view.
   Powder smoke gives away anyone who has just fired, and anyone within a stone's throw is seen whatever the ground.
 */
-function canSee(map, o, e, now) {
+function canSee(map, o, e, now, S, mul = 1) {
   const d = hyp(e.x - o.x, e.y - o.y);
   if (d < 140) return true;
   const ho = elevAt(map, o.x, o.y) + 4, he = elevAt(map, e.x, e.y) + 2, te = map.ter[cellAt(e.x, e.y)];
   let reach = 1000 + clamp((ho - he) * 18, -150, 500);
   if (te === WOODS) reach = 160; else if (te === TOWN) reach = 380;
   if (e.fireT >= now - 2) reach = Math.max(reach, 650);
-  if (d > reach) return false;
+  if (d > Math.max(140, reach * mul)) return false;
+  // Thick powder smoke hides what is behind it.
+  if (S && smokeOn(S, o.x, o.y, e.x, e.y) > .8) return false;
   for (let s = 50; s < d - 50; s += 40) {
     const t = s / d, x = lerp(o.x, e.x, t), y = lerp(o.y, e.y, t), c = map.ter[cellAt(x, y)];
     if ((c === WOODS || c === TOWN) && s > 70 && d - s > 70) return false;
@@ -1465,11 +1546,12 @@ function canSee(map, o, e, now) {
   return true;
 }
 function sight(S, map) {
+  const mul = sightMul(S);
   for (const side of [0, 1]) {
     const eyes = S.units.filter(u => !u.gone && u.side === side), seen = [];
     for (const e of S.units) {
       if (e.gone || e.side === side) continue;
-      if (e.eng || eyes.some(o => canSee(map, o, e, S.tick))) seen.push(e.id);
+      if (e.eng || eyes.some(o => canSee(map, o, e, S.tick, S, mul))) seen.push(e.id);
     }
     S.seen[side] = seen;
   }
@@ -1511,7 +1593,17 @@ function armyState(S, side) {
   return { tot, cas, lost, idx, broke, gone, resolve: clamp(1 - idx / brk, 0, 1), broken: idx >= brk };
 }
 /* Called after the last step of a turn. */
+/* Where every unit was at the end of each turn, for the map after the battle. State: 0 in good order, 1 running, 2 gone. */
+function track(S, turn = S.turn) {
+  if (!S.track) return;
+  for (const u of S.units) {
+    const t = S.track[u.id] || (S.track[u.id] = []), last = t[t.length - 1];
+    if (last && last[3] === 2) continue;
+    t.push([turn, Math.round(u.x), Math.round(u.y), u.gone ? 2 : u.routing ? 1 : 0]);
+  }
+}
 function endTurn(S, map) {
+  track(S);
   map.villages.forEach((v, k) => { if (S.holders[k] != null) S.vp[S.holders[k]] += v.value / VP_HOUR; });
   S.turn++;
   const a = armyState(S, 0), b = armyState(S, 1);
@@ -2015,12 +2107,15 @@ function draw(f) {
     g.beginPath(); g.moveTo(dx1, fy0); g.lineTo(dx1, fy0 + H * V.s); g.stroke(); g.setLineDash([]);
   }
   drawLabels();
+  if (AFTER) { drawAfter(); drawScale(); return; }
   drawEntries();
   drawGhosts();
   drawOrders(f);
   for (const u of S.units) if (!u.gone && visible(u)) drawUnit(u, f);
+  drawSmoke();
   drawFights(f);
   drawFx();
+  drawWeather();
   drawPreview();
   drawScale();
   if (drag && drag.kind === "box") {
@@ -2546,7 +2641,9 @@ function paintSide() {
 }
 function paintTop() {
   $("clock").textContent = clockOf(S.tick);
-  $("turnNo").textContent = S.phase === "deploy" ? "Deployment" : `Turn ${Math.min(S.turn, TURNS)} of ${TURNS}`;
+  $("turnNo").textContent = (S.phase === "deploy" ? "Deployment" : `Turn ${Math.min(S.turn, TURNS)} of ${TURNS}`) + (S.wx ? ` · ${WEATHER[S.wx.kind].name}` : "");
+  $("replayBtn").hidden = !(REC && REC.length > 1 && (S.phase === "plan" || S.phase === "replay"));
+  $("replayBtn").textContent = S.phase === "replay" ? "Replaying…" : "↺ Replay turn";
   if (MAP.obj != null) {
     const h = S.holders[MAP.obj];
     $("vp").innerHTML = h === PLAYER ? `<i class="b">Yours</i>` : h == null ? "Nobody's" : `<i class="r">Enemy's</i>`;
@@ -2557,9 +2654,9 @@ function paintTop() {
   }
   for (const s of [0, 1]) { const a = armyState(S, s); $("m" + s).style.width = a.resolve * 100 + "%"; $("m" + s + "t").textContent = Math.round(a.resolve * 100) + "%"; }
   const b = $("endBtn");
-  b.textContent = S.phase === "deploy" ? "Begin battle" : S.phase === "resolve" ? "Fighting…" : S.phase === "over" ? "Result" : "End turn";
-  b.disabled = S.phase === "resolve";
-  $("skipBtn").hidden = S.phase !== "resolve";
+  b.textContent = S.phase === "deploy" ? "Begin battle" : S.phase === "resolve" ? "Fighting…" : S.phase === "replay" ? "Replaying…" : S.phase === "over" ? "Result" : "End turn";
+  b.disabled = S.phase === "resolve" || S.phase === "replay";
+  $("skipBtn").hidden = S.phase !== "resolve" && S.phase !== "replay";
   $("banner").hidden = S.phase !== "deploy";
   if (S.phase === "deploy") $("banner").innerHTML = "<b>Place your troops</b> in the shaded ground. The rest of the army comes up by road: see the arrows, or open the <b>Battle plan</b>. Then <b>Begin battle</b>.";
 }
@@ -2630,8 +2727,61 @@ function winText() {
 function scenarioPicker() {
   return `<div class="scs">${SCENARIOS.map(c => `<button data-sc="${c.id}" class="${c.id === S.sc ? "on" : ""}"><b>${esc(c.name)}</b><span>${esc(c.kind)}</span></button>`).join("")}</div>`;
 }
+/*
+  Music: real recordings, all free to use (see music/CREDITS.md). One track plays at a time, and changes with the
+  moment: the menus, placing troops, the battle, and the result. Browsers play sound only after the first click.
+*/
+const MUSIC = {
+  menu: { tracks: ["eroica-1"], vol: .4, loop: true },
+  deploy: { tracks: ["british-grenadiers"], vol: .4, loop: true },
+  battle: { tracks: ["drums-a", "drums-b"], vol: .22, loop: true },
+  win: { tracks: ["yorckscher-marsch"], vol: .45, loop: false },
+  loss: { tracks: ["eroica-2"], vol: .4, loop: false },
+};
+const tune = { el: new Audio(), mood: null, k: 0, on: true, armed: false, fadeT: null };
+try { tune.on = localStorage.getItem("marshal-music") !== "off"; } catch {}
+tune.el.preload = "auto";
+tune.el.onended = () => { const m = MUSIC[tune.mood]; if (m && m.loop) { tune.k = (tune.k + 1) % m.tracks.length; playTrack(); } };
+function playTrack() {
+  const m = MUSIC[tune.mood];
+  if (!m || !tune.on || !tune.armed) return;
+  tune.el.src = `music/${m.tracks[tune.k % m.tracks.length]}.m4a`;
+  tune.el.volume = 0;
+  tune.el.play().catch(() => {});
+  fadeTo(m.vol);
+}
+function fadeTo(v, then) {
+  clearInterval(tune.fadeT);
+  tune.fadeT = setInterval(() => {
+    const d = v - tune.el.volume;
+    if (Math.abs(d) < .03) { tune.el.volume = v; clearInterval(tune.fadeT); if (then) then(); return; }
+    tune.el.volume = clamp(tune.el.volume + Math.sign(d) * .03, 0, 1);
+  }, 40);
+}
+function music(mood) {
+  if (mood === tune.mood) return;
+  tune.mood = mood; tune.k = 0;
+  if (!tune.on || !tune.armed) return;
+  if (!tune.el.paused) fadeTo(0, playTrack); else playTrack();
+}
+function paintMusic() { $("musicBtn").textContent = tune.on ? "♪ On" : "♪ Off"; }
+$("musicBtn").onclick = () => {
+  tune.on = !tune.on; try { localStorage.setItem("marshal-music", tune.on ? "on" : "off"); } catch {}
+  paintMusic();
+  if (tune.on) { tune.armed = true; playTrack(); } else fadeTo(0, () => tune.el.pause());
+};
+// The first click anywhere lets the browser play sound.
+addEventListener("pointerdown", () => { if (!tune.armed) { tune.armed = true; if (tune.on && tune.mood) playTrack(); } }, { capture: true });
+
+let DIFF = "normal";
+try { DIFF = localStorage.getItem("marshal-diff") || "normal"; } catch {}
+if (!(DIFF in DIFFS)) DIFF = "normal";
+const wxLine = () => S.wx ? `<p class="wxline"><b>Weather: ${WEATHER[S.wx.kind].name}.</b> ${WEATHER[S.wx.kind].note}</p>` : "";
+function diffPicker() {
+  return `<div class="diffs">Difficulty: ${Object.entries(DIFFS).map(([k, d]) => `<button data-diff="${k}" class="${k === DIFF ? "on" : ""}">${d.name}</button>`).join("")}<span>${esc(DIFFS[DIFF].note)}</span></div>`;
+}
 function showStart() {
-  S.phase = "deploy";
+  S.phase = "deploy"; music("menu"); paintMusic();
   const C = scenarioOf(S);
   const going = CAMP && CAMP.n < CAMP_N;
   showDialog(`${CREST}<h1>Marshal</h1><p>Napoleonic battle command</p>
@@ -2642,12 +2792,18 @@ function showStart() {
     ${scenarioPicker()}
     <p>${esc(C.blurb)}</p>
     <div class="win">${winText()}</div>
+    ${wxLine()}
+    ${diffPicker()}
     <p style="font-size:.86rem;color:var(--ink-2)">You command the blue army, on the west. Both armies move at once, five minutes at a time. Open the <b>Battle plan</b> to see when your columns come up, and the <b>Guide</b> to learn the troops and the ground.</p>
     <div class="row"><button class="go" id="dGo">Take command</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dNew">Another field</button></div>`);
-  $("dGo").onclick = () => { closeDialog(); paintSide(); };
+  $("dGo").onclick = () => { closeDialog(); paintSide(); music("deploy"); };
   $("dNew").onclick = () => { start((Math.random() * 2 ** 31) | 0, S.sc); showStart(); };
   $("dialog").querySelectorAll("[data-sc]").forEach(b => b.onclick = () => { start((Math.random() * 2 ** 31) | 0, b.dataset.sc); showStart(); });
   $("cGo").onclick = () => going ? campContinue() : campBegin();
+  $("dialog").querySelectorAll("[data-diff]").forEach(b => b.onclick = () => {
+    DIFF = b.dataset.diff; try { localStorage.setItem("marshal-diff", DIFF); } catch {}
+    start(S.seed, S.sc); showStart();
+  });
   if (going) $("cNew").onclick = campBegin;
 }
 
@@ -2674,6 +2830,7 @@ function showPlan() {
     <div class="win">${winText()}</div>
     <p><b>The enemy commander</b> is ${esc(cmd.name)}. ${told ? `Prisoners say ${esc(cmd.name.split(" ").pop())} is <b>${PERSONAS[cmd.persona].word}</b>. ${PERSONAS[cmd.persona].note}` : "Nobody knows yet what kind of general this is. Watch how the enemy moves: prisoners taken in the first hour will tell you more."}</p>
     <p><b>Advice.</b> ${tips[C.id] || ""}</p>
+    ${wxLine()}
     <h3 style="margin:14px 0 2px;font-size:.95rem">Columns on the march</h3>
     <p style="font-size:.82rem;color:var(--ink-2);margin:2px 0">You have ${field} unit${field === 1 ? "" : "s"} on the field. Your columns come exactly on time if the road is clear. For the enemy, your scouts give only a rough hour.</p>
     <table class="plan"><tr><th>Due</th><th>Column</th><th>By</th></tr>${rows || `<tr><td colspan="3">No one else is coming.</td></tr>`}</table>
@@ -2711,12 +2868,12 @@ const GUIDE = {
   morale: { name: "Morale", intro: "Men who lose friends lose heart. The bar under each unit is its morale.",
     list: [["Steady", "Fights at full strength."], ["Shaken", "Fires worse."], ["Wavering", "Will not go forward, and may fall back on its own."], ["Routing", "Runs for the rear. Most routed units rally once they are clear of the enemy, weaker than before."], ["Fatigue", "Marching, charging and fighting tire men and horses. Rest brings them back."], ["Resolve", "The bars at the top. An army breaks when enough of it has run or fallen."]] },
   seeing: { name: "Seeing", intro: "You see only what your men see. The rest is fog.",
-    list: [["Range", "Open ground is seen about a kilometre off, farther from a height."], ["Hiding", "Woods hide troops until the enemy is within about 160 m. Villages hide them until about 380 m. A crest hides what stands behind it."], ["Smoke", "Units that fire give themselves away."], ["Last seen", "Faded markers show where enemy units were last seen, and when."], ["Scouts", "Light horse is your best scout. Send it ahead to find the enemy."]] },
+    list: [["Range", "Open ground is seen about a kilometre off, farther from a height."], ["Hiding", "Woods hide troops until the enemy is within about 160 m. Villages hide them until about 380 m. A crest hides what stands behind it."], ["Firing", "Units that fire give themselves away: the flash and smoke can be seen 650 m off."], ["Powder smoke", "Every shot leaves smoke, and the wind carries it off. The arrow at the bottom left shows the wind. Thick smoke hides whatever is behind it, and men firing into it hit less. A long firefight can blind both sides."], ["Weather", "Clear days see far. Overcast skies see less, and smoke hangs about. Rain cuts the view and wets the powder: muskets fire much worse, guns a little worse. Morning mist hides almost everything until it lifts, by about 14:30."], ["Dusk", "From 18:00 the light goes, and by 19:00 you see half as far."], ["Last seen", "Faded markers show where enemy units were last seen, and when."], ["Scouts", "Light horse is your best scout. Send it ahead to find the enemy."]] },
   enemy: { name: "Enemy generals", intro: "Each battle, the enemy has a new commander, and one of three kinds of general. After an hour of fighting, prisoners tell you which. Until then, watch what the enemy does.",
     list: Object.entries(PERSONAS).map(([k, p]) => [k[0].toUpperCase() + k.slice(1), p.note]),
     tips: ["An attacking general also picks a plan for the day: straight at the objective, round one side of it, a slow build-up that waits for every column, or a feint first.", "A defending general holds the line behind the village, pulls back out of your guns' sight when shelled, sends horse at guns left without a guard, and strikes back at shaken units near the village.", "A general who is outnumbered until its columns come up stands on the defensive and waits. When its army is all up, it attacks: scouts report it forming. A general who came early attacks at once, and holds what it took once your army is all up.", "The enemy reacts to what it sees. It turns to face men on its flank, covers its guns from horse, and clears roads its columns will need. Hide your moves in woods and behind hills."] },
   winning: { name: "Winning", intro: "Every scenario ends at nightfall, at 19:00, or sooner if an army breaks.",
-    list: [["Break them", "If the enemy army breaks, you win at once, whatever the scenario."], ["Village points", "In the crossroads, the race, Strike first and Hold on, each village scores points every hour you hold it. A village is held by whoever was last alone in it: you do not need to leave troops there."], ["Uneven armies", "In Strike first and Hold on, one army is all on the field at 13:00 and the other comes up by road all afternoon, until it is the larger. The early army must win before then, or hold what it has. The late army must last until it is strong."], ["Objectives", "In Hold the bridge and Storm the heights, the only thing that counts at nightfall is who holds the objective."], ["Columns", "Most of each army is still on the march at the start. Open the Battle plan to see when yours come."], ["Campaign", "Five battles with one army. Survivors gain experience, a little more if they won. Men lost are replaced by recruits, which waters experience down; a unit destroyed is raised again green. Before each battle you choose which unit takes each place, or rests. Win and you attack next; lose and you defend. The war ends in your enemy's surrender or yours, by your score over the five battles, with the last counting double."]] },
+    list: [["Break them", "If the enemy army breaks, you win at once, whatever the scenario."], ["Village points", "In the crossroads, the race, Strike first and Hold on, each village scores points every hour you hold it. A village is held by whoever was last alone in it: you do not need to leave troops there."], ["Uneven armies", "In Strike first and Hold on, one army is all on the field at 13:00 and the other comes up by road all afternoon, until it is the larger. The early army must win before then, or hold what it has. The late army must last until it is strong."], ["Objectives", "In Hold the bridge and Storm the heights, the only thing that counts at nightfall is who holds the objective."], ["Columns", "Most of each army is still on the march at the start. Open the Battle plan to see when yours come."], ["Difficulty", "Pick it on the start screen. Easy makes the enemy fire and fight a little worse, and your army a little steadier. Hard does the reverse. A campaign keeps the difficulty it began with."], ["After the battle", "Open the Battle map from the result to see where every unit went, hour by hour, and where the fights began. During a battle, Replay turn shows the last five minutes again."], ["Campaign", "Five battles with one army. Survivors gain experience, a little more if they won. Men lost are replaced by recruits, which waters experience down; a unit destroyed is raised again green. Before each battle you choose which unit takes each place, or rests. Win and you attack next; lose and you defend. The war ends in your enemy's surrender or yours, by your score over the five battles, with the last counting double."]] },
 };
 function showHelp(topic = "controls") {
   const t = GUIDE[topic];
@@ -2731,6 +2888,7 @@ function showHelp(topic = "controls") {
 }
 function showResult() {
   const r = S.result, win = r.winner === PLAYER, a = r.a, b = r.b;
+  music(r.winner == null ? "menu" : win ? "win" : "loss");
   const title = r.winner == null ? "A drawn battle" : win ? (r.kind === "decisive" ? "A decisive victory" : "Victory") : (r.kind === "decisive" ? "A crushing defeat" : "Defeat");
   showDialog(`${CREST}<h2>${title}</h2><p class="verdict">${esc(r.why)}</p>
     <table><tr><th></th><th>Your army</th><th>The enemy</th></tr>
@@ -2738,7 +2896,9 @@ function showResult() {
       <tr><td>Units broken or gone</td><td>${a.broke}</td><td>${b.broke}</td></tr>
       <tr><td>Village points</td><td>${r.vp[0].toFixed(1)}</td><td>${r.vp[1].toFixed(1)}</td></tr>
       <tr><td>Resolve left</td><td>${Math.round(a.resolve * 100)}%</td><td>${Math.round(b.resolve * 100)}%</td></tr></table>
-    <div class="row"><button class="go" id="dNew">${S.camp ? "Continue the campaign" : "A new battle"}</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dLook">Look at the field</button></div>`);
+    <div class="row"><button class="go" id="dNew">${S.camp ? "Continue the campaign" : "A new battle"}</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dMap">Battle map</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dLook">Look at the field</button></div>`);
+  $("dMap").onclick = showAfterMap;
+  if (!S.track || !Object.keys(S.track).length) $("dMap").hidden = true;
   $("dNew").onclick = () => {
     if (!S.camp) { start((Math.random() * 2 ** 31) | 0, S.sc); showStart(); return; }
     if (!S.campDone) { S.campDone = true; campAfter(CAMP, S); campSave(); }
@@ -2759,7 +2919,7 @@ function campRecordWord(c) {
   return c.results.length ? `So far: ${w} won, ${l} lost${c.results.length - w - l ? `, ${c.results.length - w - l} drawn` : ""}.` : "The first battle is next.";
 }
 function campBegin() {
-  CAMP = campNew((Math.random() * 2 ** 31) >>> 0); campSave();
+  CAMP = campNew((Math.random() * 2 ** 31) >>> 0); CAMP.diff = DIFF; campSave();
   showCampaign();
 }
 function campContinue() {
@@ -2768,7 +2928,7 @@ function campContinue() {
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(CAMP_BATTLE_KEY)); } catch {}
   start(b.seed, b.sc, { ...campOpts(CAMP), assign: [b.assign, campOpts(CAMP).assign[1]] }, saved && saved.seed === b.seed ? saved : null);
-  if (saved && saved.seed === b.seed) { closeDialog(); paintSide(); } else showCampBrief();
+  if (saved && saved.seed === b.seed) { closeDialog(); paintSide(); music(S.phase === "deploy" ? "deploy" : "battle"); } else showCampBrief();
 }
 function campRecord(c) {
   return `<div class="record">${Array.from({ length: CAMP_N }, (_, i) => {
@@ -2781,6 +2941,7 @@ const xpBar = (xp) => `<span class="xp" title="${xp.toFixed(1)} of 3"><i style="
 const rosterName = (r) => `${r.label} (${r.gen})`;
 /* Between battles: the record, what the last battle did to the army, and the order of battle for the next one. */
 function showCampaign() {
+  music("menu");
   const c = CAMP, C = SCENARIOS.find(x => x.id === campScenario(c)), army = C.armies[0], slots = campSlots(army), ros = c.roster[0];
   if (!c.assign || c.assign.length !== slots.length) c.assign = campDefault(ros, army);
   const A = c.assign;
@@ -2810,6 +2971,7 @@ function showCampaign() {
   showDialog(`<h2>The campaign</h2><p class="verdict">Battle ${c.n + 1} of ${CAMP_N}: ${esc(C.name)}</p>
     ${campRecord(c)}
     <p>${esc(C.blurb)}</p>
+    <p style="font-size:.82rem;color:var(--ink-2);margin:2px 0">Difficulty: ${DIFFS[c.diff || "normal"].name}. ${esc(DIFFS[c.diff || "normal"].note)}</p>
     ${after}
     <h3 style="margin:14px 0 2px;font-size:.95rem">Order of battle</h3>
     <p style="font-size:.82rem;color:var(--ink-2);margin:2px 0">Choose which unit takes each place. Veterans fire straighter and stand longer: put them where the day will be decided. A unit that rests takes no losses, but gains no experience.</p>
@@ -2836,12 +2998,14 @@ function showCampBrief() {
   showDialog(`${CREST}<h2>Battle ${CAMP.n + 1} of ${CAMP_N}</h2><p class="verdict">${esc(C.name)}</p>
     <p>${esc(C.blurb)}</p>
     <div class="win">${winText()}</div>
+    ${wxLine()}
     <p style="font-size:.86rem;color:var(--ink-2)">You face ${esc(cmd.name)}${S.told[1] ? `, who you know is ${PERSONAS[cmd.persona].word}` : ""}. The <b>Battle plan</b> shows when your columns come up.</p>
     <div class="row"><button class="go" id="dGo">Take command</button></div>`);
-  $("dGo").onclick = () => { closeDialog(); paintSide(); };
+  $("dGo").onclick = () => { closeDialog(); paintSide(); music("deploy"); };
 }
 function showCampEnd() {
   const c = CAMP, o = campOutcome(c);
+  music(o.total >= 1 ? "win" : "loss");
   showDialog(`${CREST}<h2>${esc(o.name)}</h2><p class="verdict">${esc(o.text)}</p>
     ${campRecord({ ...c, n: CAMP_N })}
     <p style="font-size:.86rem">Each battle counts: a decisive victory +2, a victory +1, a draw 0, a defeat −1, a crushing defeat −2. The last battle counts double. Your score: <b>${o.total > 0 ? "+" : ""}${o.total}</b>.</p>
@@ -2858,13 +3022,141 @@ function showCampEnd() {
 $("endBtn").onclick = () => {
   if (!S) return;
   if (S.phase === "over") return showResult();
-  if (S.phase === "deploy") { S.phase = "plan"; log(S, null, "The armies are in position. The battle begins."); aim = null; paintSide(); return; }
+  if (S.phase === "deploy") { S.phase = "plan"; track(S, 0); music("battle"); log(S, null, "The armies are in position. The battle begins."); aim = null; paintSide(); return; }
   if (S.phase !== "plan") return;
   aiTurn(S, MAP, 1);
   S.phase = "resolve"; aim = null; play = { done: 0, acc: 0 };
+  REC = [snapshot()];
   paintSide();
 };
-$("skipBtn").onclick = () => { if (play) speed = 1e9; };
+$("skipBtn").onclick = () => { if (play) speed = 1e9; else if (RP) endReplay(); };
+$("replayBtn").onclick = startReplay;
+
+/*
+  The turn replay. Every step of the last turn is kept: where each unit stood, what it looked like, what you could
+  see and the smoke of every shot. Replaying shows those steps again, then puts the field back as it is now.
+*/
+let REC = null, RP = null;
+const snapshot = () => ({
+  u: S.units.map(u => [u.id, u.x, u.y, u.face, u.form, u.formTo, u.routing, u.gone, u.men, u.guns, u.morale, u.disorder]),
+  seen: S.seen[PLAYER].slice(), fights: JSON.parse(JSON.stringify(S.fights)), fx: S.fx.slice(),
+});
+function applySnap(sn, prev) {
+  const at = new Map(sn.u.map(r => [r[0], r])), pv = prev ? new Map(prev.u.map(r => [r[0], r])) : at;
+  for (const u of S.units) {
+    const r = at.get(u.id);
+    if (!r) { u.gone = "later"; continue; }   // still on the march at this moment
+    [, u.x, u.y, u.face, u.form, u.formTo, u.routing, u.gone, u.men, u.guns, u.morale, u.disorder] = r;
+    const q = pv.get(u.id) || r; u.px = q[1]; u.py = q[2]; u.pf = q[3];
+  }
+  S.seen[PLAYER] = sn.seen.slice(); S.fights = sn.fights;
+}
+function startReplay() {
+  if (!REC || REC.length < 2 || S.phase !== "plan") return;
+  RP = { i: 1, acc: 0, f: 0, end: snapshot() };
+  S.phase = "replay"; sel.clear(); aim = null;
+  FX.puffs.length = FX.flashes.length = FX.balls.length = 0;
+  applySnap(REC[0], null);
+  paintSide();
+}
+function stepReplay(dt) {
+  RP.acc += dt * SPEED_BASE * Math.min(speed, 4);
+  while (RP.acc >= 1 && RP.i < REC.length - 1) { RP.i++; RP.acc -= 1; S.fx = REC[RP.i].fx; takeFx(); }
+  if (RP.i >= REC.length - 1) return endReplay();
+  applySnap(REC[RP.i], REC[RP.i - 1]); RP.f = clamp(RP.acc, 0, 1);
+}
+function endReplay() {
+  if (!RP) return;
+  applySnap(RP.end, null);
+  for (const u of S.units) { u.px = u.x; u.py = u.y; u.pf = u.face; }
+  S.fx = []; S.phase = "plan"; RP = null;
+  paintSide();
+}
+
+/* The map after the battle: every unit's path, turn by turn, and where the fights began. Drag the slider or play it. */
+let AFTER = null;
+function showAfterMap() {
+  closeDialog();
+  const max = Math.max(1, ...Object.values(S.track || {}).map(t => t.length ? t[t.length - 1][0] : 0));
+  AFTER = { t: max, max, play: false, acc: 0 };
+  sel.clear(); hover = null; fit();
+  $("aT").max = max; $("afterBar").hidden = false; paintAfter();
+}
+function paintAfter() {
+  $("aT").value = AFTER.t; $("aClock").textContent = clockOf(AFTER.t * TURN_TICKS);
+  $("aPlay").textContent = AFTER.play ? "❚❚ Pause" : "▶ Play";
+}
+$("aT").oninput = () => { AFTER.t = +$("aT").value; AFTER.play = false; paintAfter(); };
+$("aPlay").onclick = () => { if (AFTER.t >= AFTER.max) AFTER.t = 0; AFTER.play = !AFTER.play; paintAfter(); };
+$("aBack").onclick = () => { AFTER = null; $("afterBar").hidden = true; showResult(); };
+function drawAfter() {
+  const t = AFTER.t, tr = S.track || {};
+  // Paths so far.
+  for (const u of S.units) {
+    const pts = (tr[u.id] || []).filter(p => p[0] <= t);
+    if (pts.length < 2) continue;
+    // The whole path faint; the last hour bold, so you can see what each unit has just done.
+    const line = (list, a, w) => { if (list.length < 2) return; g.strokeStyle = u.side ? `rgba(122,26,16,${a})` : `rgba(27,45,92,${a})`; g.lineWidth = w; g.lineJoin = "round";
+      g.beginPath(); list.forEach((p, i) => { const [x, y] = toS(p[1], p[2]); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); };
+    line(pts, .16, 1.5); line(pts.filter(p => p[0] >= t - 12), .6, 2.5);
+  }
+  // Where the fights began: bold when fresh, faint later.
+  for (const [ct, x, y] of S.clash || []) {
+    if (ct > t) continue;
+    const [sx, sy] = toS(x, y);
+    // A burst: a ring with spikes, bold for an hour and faint after.
+    g.globalAlpha = clamp(1 - (t - ct) / 12, .3, 1);
+    g.strokeStyle = "#b0372d"; g.fillStyle = "rgba(255,214,120,.85)"; g.lineWidth = 2;
+    g.beginPath(); for (let k = 0; k < 16; k++) { const a = k / 16 * 2 * Math.PI, r = k % 2 ? 5 : 10; k ? g.lineTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r) : g.moveTo(sx + r, sy); } g.closePath(); g.fill(); g.stroke();
+    g.globalAlpha = 1;
+  }
+  // Each unit where it stood at that hour.
+  for (const u of S.units) {
+    const p0 = tr[u.id]; if (!p0) continue;
+    let k = -1; for (let i = 0; i < p0.length; i++) if (p0[i][0] <= t) k = i;
+    if (k < 0) continue;
+    const p = p0[k];
+    if (p[3] === 2) { const [x, y] = toS(p[1], p[2]); g.strokeStyle = "rgba(60,50,40,.55)"; g.lineWidth = 2; g.beginPath(); g.moveTo(x - 5, y - 5); g.lineTo(x + 5, y + 5); g.moveTo(x + 5, y - 5); g.lineTo(x - 5, y + 5); g.stroke(); continue; }
+    let face = u.side ? Math.PI : 0;
+    for (let i = k; i > 0; i--) { const a = p0[i], b = p0[i - 1]; if (hyp(a[1] - b[1], a[2] - b[2]) > 20) { face = Math.atan2(a[2] - b[2], a[1] - b[1]); break; } }
+    drawUnit({ ...u, x: p[1], y: p[2], px: p[1], py: p[2], face, pf: face, routing: p[3] === 1, formTo: null, morale: 80, men: Math.max(u.men, u.men0 * .5), guns: Math.max(u.guns, 2), gone: null, setT: 0 }, 1);
+  }
+}
+
+/* ───────── Weather and smoke on the map ───────── */
+function drawSmoke() {
+  if (!S.smoke) return;
+  const r = 36 * V.s + 2;
+  for (let c = 0; c < S.smoke.length; c++) {
+    const v = S.smoke[c];
+    if (v < .06) continue;
+    const [x, y] = toS(cellX(c), cellY(c));
+    if (x < -r || y < -r || x > V.w + r || y > V.h + r) continue;
+    g.fillStyle = `rgba(236,233,224,${Math.min(.6, v * .5)})`;
+    g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
+}
+function drawWeather() {
+  const w = S.wx; if (!w) return;
+  const now = performance.now() / 1000;
+  if (w.kind === "overcast") { g.fillStyle = "rgba(80,86,98,.08)"; g.fillRect(0, 0, V.w, V.h); }
+  if (w.kind === "mist") { const a = .5 * (1 - clamp(S.tick / (18 * TURN_TICKS), 0, 1)); if (a > .01) { g.fillStyle = `rgba(236,236,230,${a})`; g.fillRect(0, 0, V.w, V.h); } }
+  if (w.kind === "rain") {
+    g.strokeStyle = "rgba(60,72,96,.42)"; g.lineWidth = 1.2; g.beginPath();
+    for (let i = 0; i < 160; i++) { const x = ((i * 97.3 + now * 90) % (V.w + 60)) - 30, y = ((i * 57.1 + now * 620) % (V.h + 40)) - 20; g.moveTo(x, y); g.lineTo(x - 4, y + 13); }
+    g.stroke();
+  }
+  const dusk = clamp((S.tick - 60 * TURN_TICKS) / (12 * TURN_TICKS), 0, 1);
+  if (dusk > 0) { g.fillStyle = `rgba(18,22,48,${.4 * dusk})`; g.fillRect(0, 0, V.w, V.h); }
+  // The wind, bottom left: which way the smoke will go.
+  const cx = V.w - 34, cy = V.h - 104;
+  g.fillStyle = "rgba(241,232,208,.85)"; g.beginPath(); g.arc(cx, cy, 20, 0, 7); g.fill();
+  g.strokeStyle = "#5c5243"; g.lineWidth = 2; g.beginPath();
+  const len = 6 + w.ws * 3, ux = Math.cos(w.wa), uy = Math.sin(w.wa);
+  g.moveTo(cx - ux * len, cy - uy * len); g.lineTo(cx + ux * len, cy + uy * len); g.stroke();
+  arrowHead([cx + ux * len, cy + uy * len], w.wa, "#5c5243");
+  halo("wind", cx, cy + 28, "italic 10px Georgia, serif", "#5c5243");
+}
 $("speedBtn").onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; $("speedBtn").textContent = `Speed ${speed}×`; };
 $("helpBtn").onclick = () => showHelp();
 $("planBtn").onclick = () => { if (S) showPlan(); };
@@ -2886,11 +3178,16 @@ function frame(now) {
   if (held.has("arrowleft") || held.has("a")) V.x -= pan; if (held.has("arrowright") || held.has("d")) V.x += pan;
   if (held.has("arrowup") || held.has("w")) V.y -= pan; if (held.has("arrowdown") || held.has("s")) V.y += pan;
   let f = 1;
+  if (RP) { stepReplay(dt); draw(RP ? RP.f : 1); return; }
+  if (AFTER) {
+    if (AFTER.play) { AFTER.acc += dt; if (AFTER.acc > .22) { AFTER.acc = 0; AFTER.t++; if (AFTER.t >= AFTER.max) { AFTER.t = AFTER.max; AFTER.play = false; } paintAfter(); } }
+    draw(1); return;
+  }
   if (!play && S.phase !== "over") sight(S, MAP);
   updateGhosts();
   if (play) {
     play.acc += dt * SPEED_BASE * Math.min(speed, 1e9);
-    while (play.acc >= 1 && play.done < TURN_TICKS) { step(S, MAP); takeFx(); play.acc -= 1; play.done++; }
+    while (play.acc >= 1 && play.done < TURN_TICKS) { step(S, MAP); takeFx(); if (REC) REC.push(snapshot()); play.acc -= 1; play.done++; }
     f = clamp(play.acc, 0, 1);
     if (play.done >= TURN_TICKS) {
       play = null; f = 1; speed = speed > 4 ? 1 : speed; $("speedBtn").textContent = `Speed ${speed}×`;
@@ -2906,8 +3203,9 @@ function frame(now) {
 }
 
 function start(seed, sc, camp = null, saved = null) {
-  ({ S, MAP } = (({ S, map }) => ({ S, MAP: map }))(newBattle(seed, sc, camp)));
+  ({ S, MAP } = (({ S, map }) => ({ S, MAP: map }))(newBattle(seed, sc, camp, camp ? (CAMP && CAMP.diff) || "normal" : DIFF)));
   if (saved) S = saved;
+  REC = null; RP = null; AFTER = null; $("afterBar").hidden = true;
   base = buildBase(MAP); contours = buildContours(MAP); cache = null;
   sel.clear(); aim = null; hover = null; play = null;
   FX.puffs.length = FX.flashes.length = FX.balls.length = 0;

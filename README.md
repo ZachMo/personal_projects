@@ -885,6 +885,26 @@ pairs of guns. So a unit's shape shows its size and its formation.
 Turns are five minutes long, from 13:00 to nightfall at 19:00. You give orders, then both
 armies' orders play out together.
 
+**Weather, smoke and dusk.** Each battle has its own weather: clear, overcast, rain or morning
+mist. Rain cuts the view and wets the powder, so muskets fire much worse. Mist hides almost
+everything until it lifts at about 14:30. Every shot leaves powder smoke that drifts with the
+wind (shown bottom right) and thins over a few minutes. Thick smoke hides what is behind it,
+and men firing into it hit less. From 18:00 the light goes.
+
+**Difficulty.** Easy, Normal or Hard, on the start screen. Easy makes the enemy fire and fight
+a little worse and your army a little steadier; Hard does the reverse. In AI-against-AI tests,
+the blue army wins about 73%, 45% and 27% of the time.
+
+**Replay and the battle map.** During a battle, Replay turn plays the last five minutes again.
+After a battle, the Battle map shows where every unit went, turn by turn, with a slider and a
+Play button. Bursts mark where fights began, and grey crosses where units were lost.
+
+**Music.** Real recordings, all public domain or CC0: U.S. Marine Band, Navy Band and Army
+Strings recordings, and the Musopen Symphony's *Eroica*. The music changes with the moment
+(menus, placing troops, the battle, victory, defeat), and the ♪ button turns it off. Browsers
+play it only after your first click. The files are in `music/`, with credits in
+`music/CREDITS.md`.
+
 **Campaign.** Five battles with one army, picked from the start screen. Each side keeps a
 roster of twelve units. After a battle, survivors gain experience (a little more if they
 won); men lost are replaced by recruits, which waters that experience down; a unit destroyed

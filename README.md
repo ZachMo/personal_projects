@@ -985,7 +985,8 @@ shown by a green dot. A set unit defends and fires better. The orders:
 - **Engage:** close to musket range and trade fire.
 - **Assault:** go in with the bayonet, or charge with horse.
 - **Fall back:** back away facing the enemy. It is the only way out of a fight.
-- **Support:** follow a friend, and go in by itself when that friend's fight turns bad.
+- **Support:** follow a friend, and go in by itself when that friend's fight turns bad. Infantry that supports a friend in a village or wood waits inside the same cover, and joins the defence from there.
+- **Cover:** the unit panel says whether a unit stands in a village, a wood or the open, and whether it is set. Cover counts where the centre of the unit stands.
 - **Cautious:** an on-off setting. The unit pulls back by itself when shaken, before it
   breaks.
 

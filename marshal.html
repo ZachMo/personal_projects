@@ -87,6 +87,7 @@
     background-image: repeating-linear-gradient(0deg, rgba(120,100,60,.035) 0 1px, transparent 1px 3px);
   }
   aside h2 { margin: 0 0 2px; font-size: 1.1rem; }
+  aside .ground { margin-top: 6px; font-size: .78rem; line-height: 1.35; color: var(--ink-2, #5a4a33); }
   aside h3 { margin: 16px 0 6px; font-size: .74rem; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
   .sub { color: var(--ink-2); font-size: .82rem; font-style: italic; }
   .stat { display: grid; grid-template-columns: 74px 1fr 52px; align-items: center; gap: 8px; margin: 5px 0; font-size: .82rem; }
@@ -974,12 +975,52 @@ function orderAttack(S, u, target, mode) {
   u.order = { kind: "attack", target: target.id, mode, path: null, i: 0, repath: 0 };
 }
 function orderHold(S, u, face = null) { if (!u.gone && !u.routing && !fightOf(S, u)) u.order = { kind: "hold", face }; }
+/* The cover a unit stands in, judged at its centre: a village, a wood, or none. */
+function coverAt(map, u) { const t = map.ter[cellAt(u.x, u.y)]; return t === TOWN || t === WOODS ? t : null; }
+/* True when u stands in the same village or wood as its friend, close enough to help hold it. */
+function coverMate(map, u, f) {
+  const t = coverAt(map, f);
+  return u.type === "inf" && !!t && coverAt(map, u) === t && hyp(u.x - f.x, u.y - f.y) < 260 && sameCover(map, u.x, u.y, f.x, f.y, t);
+}
+/* True when the straight line between two points stays inside one kind of cover. */
+function sameCover(map, x0, y0, x1, y1, t) {
+  const n = Math.ceil(hyp(x1 - x0, y1 - y0) / 25);
+  for (let i = 0; i <= n; i++) if (map.ter[cellAt(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)] !== t) return false;
+  return true;
+}
+/*
+  Where a supporter waits. In the open, two hundred metres behind its friend. When the friend holds a village or a
+  wood, infantry waits inside the same cover, as far back toward that spot as the houses or trees allow.
+*/
+function supportSpot(map, u, f) {
+  const behind = { x: f.x - Math.cos(f.face) * 200, y: f.y - Math.sin(f.face) * 200 };
+  const t = coverAt(map, f);
+  if (!t || u.type !== "inf") return behind;
+  let best = null, bs = Infinity;
+  for (let r = 50; r <= 220; r += 15) for (let k = 0; k < 24; k++) {
+    const a = k / 24 * Math.PI * 2, x = f.x + Math.cos(a) * r, y = f.y + Math.sin(a) * r;
+    if (x < 0 || y < 0 || x >= W || y >= H || !sameCover(map, f.x, f.y, x, y, t)) continue;
+    // Keep a little way inside the edge, so the centre of the unit is not on the last row of houses.
+    if ([[25, 0], [-25, 0], [0, 25], [0, -25]].some(([dx, dy]) => map.ter[cellAt(clamp(x + dx, 0, W - 1), clamp(y + dy, 0, H - 1))] !== t)) continue;
+    const s = hyp(x - behind.x, y - behind.y);
+    if (s < bs) { bs = s; best = { x, y }; }
+  }
+  return best || { x: f.x, y: f.y };
+}
+/* A supporter already in cover beside its friend joins the friend's fight where it stands, as a defender. */
+function standWith(S, map, u, friend, f) {
+  if (!f.m[u.side].includes(u.id)) f.m[u.side].push(u.id);
+  u.order = { kind: "hold", face: u.face }; u.eng = true;
+  log(S, u.side, `${u.name} stands with ${friend.name} and helps hold the ${coverAt(map, friend) === TOWN ? "village" : "wood"}.`);
+}
 /* Stay behind a friend, and go in to help when its fight turns against it. */
-function orderSupport(S, u, friend) {
+function orderSupport(S, u, friend, map = null) {
   if (u.gone || u.routing || u.type === "art" || !friend || friend === u || friend.side !== u.side || fightOf(S, u)) return;
   // A friend already in a fight: go straight in, at the nearest of the enemy there.
   const f = fightOf(S, friend);
-  if (f) {
+  if (f && map && coverMate(map, u, friend)) return standWith(S, map, u, friend, f);
+  // A friend fighting from a village or wood: march into the cover beside it, and join the fight from there.
+  if (f && !(map && u.type === "inf" && coverAt(map, friend))) {
     let best = null, bd = Infinity;
     for (const id of f.m[1 - u.side]) { const e = byId(S, id); if (e && !e.gone && !e.routing) { const d = hyp(e.x - u.x, e.y - u.y); if (d < bd) { bd = d; best = e; } } }
     if (best) return orderAttack(S, u, best, u.type === "cav" ? "charge" : "assault");
@@ -1081,14 +1122,17 @@ function moveUnit(S, map, u) {
     if (!f || f.gone || f.routing) { u.order = { kind: "hold" }; return; }
     // Its friend's fight going badly: go in on the nearest of the enemy in it.
     const fight = fightOf(S, f);
-    if (fight && (fight.p * (f.side === 0 ? 1 : -1) < -20 || f.morale < 45)) {
+    // In cover beside it: help hold the place at once, from the houses or trees, and do not go out.
+    if (fight && coverMate(map, u, f)) return standWith(S, map, u, f, fight);
+    if (fight && !(u.type === "inf" && coverAt(map, f)) && (fight.p * (f.side === 0 ? 1 : -1) < -20 || f.morale < 45)) {
       let best = null, bd = Infinity;
       for (const id of fight.m[1 - f.side]) { const e = byId(S, id); if (e && !e.gone && !e.routing) { const d = hyp(e.x - u.x, e.y - u.y); if (d < bd) { bd = d; best = e; } } }
       if (best) { log(S, u.side, `${u.name} goes in to support ${f.name}.`); orderAttack(S, u, best, u.type === "cav" ? "charge" : "assault"); return; }
     }
-    // Otherwise keep station two hundred metres behind it.
-    const spot = { x: f.x - Math.cos(f.face) * 200, y: f.y - Math.sin(f.face) * 200 };
-    if (hyp(spot.x - u.x, spot.y - u.y) < 60) { turnToward(u, f.face); return; }
+    // Otherwise keep station behind it: two hundred metres back, or inside the same village or wood.
+    const spot = supportSpot(map, u, f);
+    // In the open, near enough will do. Into cover, it marches until its centre is among the houses or trees.
+    if (hyp(spot.x - u.x, spot.y - u.y) < (u.type === "inf" && coverAt(map, f) && !coverMate(map, u, f) ? 12 : 60)) { turnToward(u, f.face); return; }
     if (!o.path || S.tick >= o.repath) { o.path = findPath(map, u.type, u.x, u.y, spot.x, spot.y); o.i = 0; o.repath = S.tick + 6; }
     walk(S, map, u, o, false, 1, -1);
     return;
@@ -2450,7 +2494,7 @@ cv.addEventListener("mousedown", (e) => {
   if (e.button === 2) { if (canCommand() && mine().length) drag = { kind: "order", sx: px, sy: py, on: unitAt(px, py) }; return; }
   if (e.button !== 0) return;
   const u = unitAt(px, py);
-  if (aim === "support" && u && u.side === PLAYER && !sel.has(u.id)) { for (const m of mine()) orderSupport(S, m, u); aim = null; paintSide(); return; }
+  if (aim === "support" && u && u.side === PLAYER && !sel.has(u.id)) { for (const m of mine()) orderSupport(S, m, u, MAP); aim = null; paintSide(); return; }
   if (aim && aim !== "support" && u && u.side !== PLAYER) { commandEnemy(u); return; }
   if (S.phase === "deploy" && u && u.side === PLAYER) {
     if (!sel.has(u.id)) { if (!e.shiftKey) sel.clear(); sel.add(u.id); paintSide(); }
@@ -2488,7 +2532,7 @@ addEventListener("mouseup", (e) => {
     const far = hyp(mouse.x - d.sx, mouse.y - d.sy) > 16;
     const [wx, wy] = toW(d.sx, d.sy);
     if (d.on && d.on.side !== PLAYER && !far) return commandEnemy(d.on);
-    if (d.on && d.on.side === PLAYER && !far && S.phase === "plan" && !sel.has(d.on.id)) { for (const m of mine()) orderSupport(S, m, d.on); aim = null; return paintSide(); }
+    if (d.on && d.on.side === PLAYER && !far && S.phase === "plan" && !sel.has(d.on.id)) { for (const m of mine()) orderSupport(S, m, d.on, MAP); aim = null; return paintSide(); }
     commandGround(wx, wy, far ? Math.atan2(mouse.y - d.sy, mouse.x - d.sx) : null);
     return;
   }
@@ -2560,7 +2604,7 @@ const ORDER_HELP = {
   engage: "Walk up to musket range and trade fire. It pins the enemy, wears them down, and keeps your men out of a melee.",
   assault: "Go in with the bayonet, or charge with horse. It starts a fight. Best against shaken or tired troops.",
   fallback: "Back away, still facing the enemy. The only way to pull a unit out of a fight. It costs some men and order.",
-  support: "Follow a friend, two hundred metres behind it, and go in to help if its fight turns bad. If it is already in a fight, go straight in.",
+  support: "Follow a friend, two hundred metres behind it, and go in to help if its fight turns bad. If it is already in a fight, go straight in. Infantry that supports a friend in a village or wood waits inside the same cover, and helps hold it from there when the enemy comes.",
   cautious: "Pull back on its own when shaken, before it breaks, and leave a losing fight.",
 };
 function paintSide() {
@@ -2575,6 +2619,7 @@ function paintSide() {
     html += bar("Morale", u.morale, moraleWord(u), u.morale >= 60 ? "#3f7d4a" : u.morale >= 35 ? "#b08a2a" : "#a3392e");
     html += bar("Fatigue", u.fatigue, fatigueWord(u), "#8a6a3a");
     html += `<div class="order" style="margin-top:8px">${esc(orderWord(u))}${u.formTo ? ` · forming ${FORM_NAME[u.formTo].toLowerCase()}` : ` · ${FORM_NAME[u.form]}`}${u.cautious ? " · cautious" : ""}</div>`;
+    html += `<div class="ground">${groundNote(u)}</div>`;
     const f = fightOf(S, u);
     if (f) {
       const share = (f.p + 100) / 200, mineP = f.p * (u.side === 0 ? 1 : -1);
@@ -2673,7 +2718,7 @@ function paintTip() {
     tip.hidden = false;
   } else {
   const u = hover, k = KINDS[u.kind];
-  let html = `<b>${esc(u.name)}</b>${k.label} · ${EXP_NAME[u.exp]}<br>${u.type === "art" ? `${u.guns} guns` : `about ${(Math.round(u.men / 50) * 50).toLocaleString()} men`} · ${FORM_NAME[u.formTo || u.form].toLowerCase()} · ${moraleWord(u).toLowerCase()} · ${fatigueWord(u).toLowerCase()}${isSet(u) ? " · set" : ""}`;
+  let html = `<b>${esc(u.name)}</b>${k.label} · ${EXP_NAME[u.exp]}<br>${u.type === "art" ? `${u.guns} guns` : `about ${(Math.round(u.men / 50) * 50).toLocaleString()} men`} · ${FORM_NAME[u.formTo || u.form].toLowerCase()} · ${moraleWord(u).toLowerCase()} · ${fatigueWord(u).toLowerCase()} · ${groundWord(u)}${isSet(u) ? " · set" : ""}`;
   const us = mine();
   if (u.side !== PLAYER && us.length && S.phase === "plan") {
     const a = us[0], mode = aim && aim !== "fallback" && aim !== "support" ? aimMode(a) : defaultMode(a);
@@ -2693,6 +2738,18 @@ function paintTip() {
   tip.style.left = clamp(mouse.x + 16, 4, V.w - w - 4) + "px"; tip.style.top = clamp(mouse.y + 16, 4, V.h - h - 4) + "px";
 }
 const map0 = (u) => MAP.ter[cellAt(u.x, u.y)];
+/* What the ground does for a unit where it stands now. Cover is judged at the unit's centre. */
+const groundWord = (u) => ({ [TOWN]: "in a village", [WOODS]: "in a wood" })[map0(u)] || "in the open";
+function groundNote(u) {
+  const t = map0(u);
+  const cov = t === TOWN ? "<b>In a village.</b> Fire does well under half its harm here, and an assault meets nearly twice the resistance (three times against horse)."
+    : t === WOODS ? "<b>In a wood.</b> Fire does about half to two thirds of its harm here, and an assault meets more resistance (twice as much against horse)."
+    : "<b>In the open.</b> No cover. Move the centre of the unit into a village or wood to get it.";
+  const left = Math.ceil((SET_TICKS - u.setT) * TICK / 60);
+  const set = u.type === "art" ? "" : isSet(u) ? " <b>Set:</b> it meets an assault a quarter stronger."
+    : u.order.kind === "hold" && !u.eng ? ` Set in about ${left} min if it stays still.` : " It becomes set after 3 minutes still on Hold.";
+  return cov + set;
+}
 
 /* ───────── Dialogs ───────── */
 function showDialog(html) { $("dialog").innerHTML = html; $("dialog").classList.remove("wide"); $("veil").hidden = false; }
@@ -2862,7 +2919,7 @@ const GUIDE = {
     bad: ["Horse from the side or rear", "Infantry assaults that reach it", "Being caught limbered", "Woods: guns cannot go in"],
     tips: ["Keep infantry near your guns. If horse rides over them, the gunners run to the infantry and come back.", "Guns the enemy stands over for a minute, with none of your men near, are lost for good."] },
   terrain: { name: "Ground", intro: "The ground decides where you fight. Choose it before the enemy does.",
-    list: [["Villages", "Almost twice as hard to break with infantry, three times with horse. Fire does less than half its harm. They score points."], ["Woods", "Harder to break, safer from fire, and hidden until the enemy is close. No guns, and horse fights badly there."], ["Hills", "See farther. Charging downhill hits up to a fifth harder. Troops behind a crest are hidden and safe from fire."], ["Bridges and fords", "Men coming off them fight at half strength and take more fire. A small force can hold one."], ["Roads", "Columns march fastest on them. Fresh troops come onto the field by them."], ["Set", "A unit that stands still for three minutes is set: a green dot. It fights a quarter harder and fires a little better."]] },
+    list: [["Villages", "Almost twice as hard to break with infantry, three times with horse. Fire does less than half its harm. They score points."], ["Woods", "Harder to break, safer from fire, and hidden until the enemy is close. No guns, and horse fights badly there."], ["Hills", "See farther. Charging downhill hits up to a fifth harder. Troops behind a crest are hidden and safe from fire."], ["Bridges and fords", "Men coming off them fight at half strength and take more fire. A small force can hold one."], ["Roads", "Columns march fastest on them. Fresh troops come onto the field by them."], ["Set", "A unit that stands still for three minutes is set: a green dot. It fights a quarter harder and fires a little better."], ["Is it in cover?", "Cover counts where the centre of a unit stands. Select a unit: under its orders the panel says whether it is in a village, a wood or the open, and whether it is set. Hover a unit to see the same in short."], ["Two in a village", "Tell the second unit to Support the first. It waits inside the same houses, not out in the open, and helps hold the village from there when the enemy comes."]] },
   fights: { name: "Fights", intro: "When men close with the bayonet, or horse charges home, it becomes a fight. A fight goes on until one side breaks or pulls out.",
     list: [["The bar", "The bar over a fight shows who is pushing. Each half minute it moves toward the side with more weight in the fight."], ["Breaking", "The side being pushed loses heart, faster the further it is pushed, until its men run."], ["Reinforcing", "Send fresh units in to turn it. Right-click a friend in a fight to send help straight in."], ["Flanking", "Fresh men that come in on a flank or the rear hit hard, and keep hurting the enemy there."], ["Pulling out", "Fall back is the only way out. It costs some men and order, but less than staying until you break."], ["At once", "Only horse into a flank or rear, or into men changing formation, wins at once. Guns can be overrun. Horse that rides at a square is thrown back."]] },
   morale: { name: "Morale", intro: "Men who lose friends lose heart. The bar under each unit is its morale.",

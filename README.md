@@ -989,6 +989,7 @@ shown by a green dot. A set unit defends and fires better. The orders:
 - **Cover:** the unit panel says whether a unit stands in a village, a wood or the open, and whether it is set. Cover counts where the centre of the unit stands.
 - **Room in villages:** the crossroads gives cover to three units of foot or guns from each side, and a smaller village to two. The first in get it; the rest stand packed in the lanes with none. Horse gets no cover in a village.
 - **Woods:** cover from fire for all, and foot is harder to break there. Horse keeps the cover from fire but gets no help against an assault. Infantry forms square only against horse it can see, so horse that rides out of a wood close by can catch it before it forms.
+- **A quiet field:** after 15:00, an enemy general who is losing, with every column up, draws off once half an hour passes with no fighting, and you win. When nothing is happening, **Wait ▸▸** plays turns at full speed until something does.
 - **Cautious:** an on-off setting. The unit pulls back by itself when shaken, before it
   breaks.
 

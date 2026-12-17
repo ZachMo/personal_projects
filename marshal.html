@@ -1227,7 +1227,7 @@ function shockValues(S, map, a, d) {
   const asp = aspect(d, a.x, a.y);
   if (d.form !== "square" || d.formTo) df *= asp === "flank" ? .55 : asp === "rear" ? .35 : 1;
   const t = coverOf(map, d);
-  if (t === TOWN) df *= a.type === "cav" ? 3 : 1.9; else if (t === WOODS) df *= a.type === "cav" ? 2.2 : 1.4;
+  if (t === TOWN) df *= a.type === "cav" ? 3 : 1.9; else if (t === WOODS && d.type !== "cav") df *= a.type === "cav" ? 2.2 : 1.4;   // horse cannot fight among trees
   if (isSet(d)) df *= 1.25;
   const def = Math.sqrt(d.men) * df * d.morale / 100 * EXP_F[d.exp] * (1 - d.fatigue / 250) * (1 - d.disorder * .5) * (S.eff ? S.eff[d.side] : 1);
   // The last volley a steady line or square fires into men coming at it.
@@ -1541,14 +1541,17 @@ function morale(S, map, live) {
 }
 
 /* ───────── Reflexes ───────── */
-/* Infantry that sees horse coming tries to form square. Steadier troops are likelier to, and quicker at it. */
+/*
+  Infantry that sees horse coming tries to form square. Steadier troops are likelier to, and quicker at it. Horse it
+  cannot see, hidden in a wood or behind a crest, gives no warning until it is out and close.
+*/
 function reflexes(S, map, live) {
   for (const u of live) {
     if (u.type !== "inf" || u.routing || u.eng || u.gone) continue;
     const t = map.ter[cellAt(u.x, u.y)];
     let threat = false, far = true;
     for (const e of live) {
-      if (e.side === u.side || e.type !== "cav" || e.routing || e.fatigue > 80) continue;
+      if (e.side === u.side || e.type !== "cav" || e.routing || e.fatigue > 80 || !S.seen[u.side].includes(e.id)) continue;
       const d = distTo(e.x, e.y, u);
       if (d < 520) far = false;
       const coming = e.order.kind === "attack" && byId(S, e.order.target) && hyp(byId(S, e.order.target).x - u.x, byId(S, e.order.target).y - u.y) < 160;
@@ -2783,6 +2786,7 @@ function groundNote(u) {
   const cov = u.crowd ? `<b>Village full.</b> ${esc(v.name)} has room for ${villageRoom(v)} units of foot or guns from each side, and they came first. This one stands packed in the lanes with no cover.`
     : t === TOWN && u.type === "cav" ? "<b>In a village.</b> Horse cannot make use of houses: no cover here."
     : t === TOWN ? "<b>In a village.</b> Fire does well under half its harm here, and an assault meets nearly twice the resistance (three times against horse)."
+    : t === WOODS && u.type === "cav" ? "<b>In a wood.</b> Fire does about half to two thirds of its harm here, and the enemy sees it only close to. Horse cannot fight among trees, so the wood does not help it against an assault."
     : t === WOODS ? "<b>In a wood.</b> Fire does about half to two thirds of its harm here, and an assault meets more resistance (twice as much against horse)."
     : "<b>In the open.</b> No cover. Move the centre of the unit into a village or wood to get it.";
   const left = Math.ceil((SET_TICKS - u.setT) * TICK / 60);
@@ -2947,7 +2951,7 @@ const GUIDE = {
   infantry: { name: "Infantry", intro: "The backbone of the army. Infantry brigades take and hold ground. They have three formations, and a change takes time.",
     list: [["Line", "Full musket fire to the front. Slow, and it turns slowly. Horse rides it down in the open."], ["Column", "Fastest on the march and hardest in an assault. Fires little, and none on the move. Guns tear it apart."], ["Square", "Almost still. Fires a third as hard, but to every side, and horse breaks against it. The best target a battery could wish for."]],
     good: ["Holding villages and woods", "Firing in line at anything to its front", "Assaults in column on shaken enemy"], bad: ["Cavalry, when caught in line in the open", "Guns, when packed in column or square", "Its flanks and rear: hit there, it defends at half strength or less"],
-    tips: ["Infantry forms square on its own when horse comes near. Veterans do it faster and more surely.", "Guard: elite and steady. If the Guard breaks, the whole army feels it.", "Militia: many men, but green. They break sooner and form square slowly."] },
+    tips: ["Infantry forms square on its own when it sees horse coming. Veterans do it faster and more surely. Horse hidden in a wood gives no warning.", "Guard: elite and steady. If the Guard breaks, the whole army feels it.", "Militia: many men, but green. They break sooner and form square slowly."] },
   cavalry: { name: "Cavalry", intro: "Horse has no muskets. It moves fast and it charges, sprinting the last 260 m. A charge tires the horses.",
     list: [["Heavy (cuirassiers)", "Hits hardest. Tires faster."], ["Light (hussars, chasseurs)", "Faster, tires slower, hits less hard. Best for scouting and chasing."]],
     good: ["Infantry in line in the open", "Anyone caught changing formation", "Any flank or rear: a charge there can break a unit in one blow", "Guns from the side, or guns hitched up to move", "Shaken units, and men running"],
@@ -2959,7 +2963,7 @@ const GUIDE = {
     bad: ["Horse from the side or rear", "Infantry assaults that reach it", "Being caught limbered", "Woods: guns cannot go in"],
     tips: ["Keep infantry near your guns. If horse rides over them, the gunners run to the infantry and come back.", "Guns the enemy stands over for a minute, with none of your men near, are lost for good."] },
   terrain: { name: "Ground", intro: "The ground decides where you fight. Choose it before the enemy does.",
-    list: [["Villages", "Foot or guns inside are almost twice as hard to break with infantry, three times with horse, and fire does less than half its harm. The crossroads has room for three units from each side, a smaller village for two: the first in get the cover. Horse gets none. Villages score points."], ["Woods", "Harder to break, safer from fire, and hidden until the enemy is close. No guns, and horse fights badly there."], ["Hills", "See farther. Charging downhill hits up to a fifth harder. Troops behind a crest are hidden and safe from fire."], ["Bridges and fords", "Men coming off them fight at half strength and take more fire. A small force can hold one."], ["Roads", "Columns march fastest on them. Fresh troops come onto the field by them."], ["Set", "A unit that stands still for three minutes is set: a green dot. It fights a quarter harder and fires a little better."], ["Is it in cover?", "Cover counts where the centre of a unit stands. Select a unit: under its orders the panel says whether it is in a village, a wood or the open, and whether it is set. Hover a unit to see the same in short."], ["Two in a village", "Tell the second unit to Support the first. It waits inside the same houses, not out in the open, and helps hold the village from there when the enemy comes."]] },
+    list: [["Villages", "Foot or guns inside are almost twice as hard to break with infantry, three times with horse, and fire does less than half its harm. The crossroads has room for three units from each side, a smaller village for two: the first in get the cover. Horse gets none. Villages score points."], ["Woods", "Safer from fire, and hidden until the enemy is close. Foot is harder to break there. No guns. Horse gets the cover from fire, but not against an assault. Horse that bursts out of a wood gives no warning: infantry forms square only against horse it can see."], ["Hills", "See farther. Charging downhill hits up to a fifth harder. Troops behind a crest are hidden and safe from fire."], ["Bridges and fords", "Men coming off them fight at half strength and take more fire. A small force can hold one."], ["Roads", "Columns march fastest on them. Fresh troops come onto the field by them."], ["Set", "A unit that stands still for three minutes is set: a green dot. It fights a quarter harder and fires a little better."], ["Is it in cover?", "Cover counts where the centre of a unit stands. Select a unit: under its orders the panel says whether it is in a village, a wood or the open, and whether it is set. Hover a unit to see the same in short."], ["Two in a village", "Tell the second unit to Support the first. It waits inside the same houses, not out in the open, and helps hold the village from there when the enemy comes."]] },
   fights: { name: "Fights", intro: "When men close with the bayonet, or horse charges home, it becomes a fight. A fight goes on until one side breaks or pulls out.",
     list: [["The bar", "The bar over a fight shows who is pushing. Each half minute it moves toward the side with more weight in the fight."], ["Breaking", "The side being pushed loses heart, faster the further it is pushed, until its men run."], ["Reinforcing", "Send fresh units in to turn it. Right-click a friend in a fight to send help straight in."], ["Flanking", "Fresh men that come in on a flank or the rear hit hard, and keep hurting the enemy there."], ["Pulling out", "Fall back is the only way out. It costs some men and order, but less than staying until you break."], ["At once", "Only horse into a flank or rear, or into men changing formation, wins at once. Guns can be overrun. Horse that rides at a square is thrown back."]] },
   morale: { name: "Morale", intro: "Men who lose friends lose heart. The bar under each unit is its morale.",

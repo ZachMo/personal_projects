@@ -68,10 +68,16 @@
   #stage { position: relative; background: #1e1711; }
   #map { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: default; }
   #map.aim { cursor: crosshair; }
+  #map.grabbing { cursor: grabbing; }
   #banner {
     position: absolute; left: 50%; top: 12px; transform: translateX(-50%); max-width: calc(100% - 40px);
     background: rgba(241,232,208,.95); border: 1px solid var(--line); border-radius: 4px; padding: 8px 14px;
     box-shadow: 0 4px 14px rgba(0,0,0,.35); font-size: .92rem; text-align: center; pointer-events: none;
+  }
+  #weatherNote {
+    position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); max-width: min(520px, calc(100% - 40px));
+    background: rgba(241,232,208,.95); border: 1px solid var(--line); border-radius: 4px; padding: 2px 14px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.35); font-size: .88rem; text-align: center; pointer-events: none; z-index: 2;
   }
   #tip {
     position: absolute; pointer-events: none; background: rgba(241,232,208,.97); border: 1px solid var(--line); border-radius: 3px;
@@ -121,6 +127,10 @@
 
   /* ── Dialogs ── */
   .veil { position: fixed; inset: 0; background: rgba(20,14,9,.55); display: grid; place-items: center; z-index: 10; }
+  .veil.menu { background: rgba(20,14,9,.18); }
+  .single { margin: 14px 0 4px; } .single b { display: block; font-size: 1rem; margin-bottom: 5px; }
+  .single select { width: 100%; font: inherit; font-size: .95rem; padding: 7px 8px; background: var(--paper-2); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; }
+  .dialog p.blurb { font-size: .9rem; color: var(--ink-2); margin: 8px 0 4px; }
   .dialog {
     width: min(520px, calc(100% - 40px)); max-height: calc(100% - 40px); overflow-y: auto; background: var(--paper);
     border: 1px solid #8a7550; border-radius: 4px; padding: 26px 28px 22px; box-shadow: 0 20px 50px rgba(0,0,0,.55);
@@ -206,6 +216,7 @@
   <main id="stage">
     <canvas id="map"></canvas>
     <div id="banner" hidden></div>
+    <div id="weatherNote" hidden></div>
     <div id="afterBar" hidden><button id="aPlay">▶ Play</button><input type="range" id="aT" min="0" max="72" value="0"><b id="aClock">13:00</b>
       <span>Lines show where each unit went; bold for the last hour. A burst marks where a fight began, a grey cross where a unit was lost.</span><button id="aBack">Result</button></div>
     <div id="tip" hidden></div>
@@ -835,6 +846,11 @@ function smokeOn(S, x0, y0, x1, y1) {
 }
 
 /* ───────── A battle ───────── */
+/* The weather for one battle: often clear, sometimes grey, now and then rain or a morning mist. */
+function rollWeather(r) {
+  const wr = r();
+  return { kind: wr < .45 ? "clear" : wr < .7 ? "overcast" : wr < .85 ? "rain" : "mist", wa: r() * 2 * Math.PI, ws: 1 + r() * 3 };
+}
 function newBattle(seed, sc = "meeting", camp = null, diff = "normal") {
   const C = SCENARIOS.find(c => c.id === sc) || SCENARIOS[0];
   const map = makeMap(seed);
@@ -854,9 +870,8 @@ function newBattle(seed, sc = "meeting", camp = null, diff = "normal") {
   S.diff = diff in DIFFS ? diff : "normal";
   S.eff = [1, D.eff];
   S.brk = S.brk.map((b, k) => b + D.brk[k]);
-  // The weather, and the wind that carries the powder smoke.
-  const wr = rand(S);
-  S.wx = { kind: wr < .45 ? "clear" : wr < .7 ? "overcast" : wr < .85 ? "rain" : "mist", wa: rand(S) * 2 * Math.PI, ws: 1 + rand(S) * 3 };
+  // The weather, and the wind that carries the powder smoke. The screen rolls it afresh for each battle you take up.
+  S.wx = rollWeather(() => rand(S));
   S.smoke = new Array(GW * GH).fill(0);
   S.track = {}; S.clash = [];
   return { S, map };
@@ -2202,6 +2217,7 @@ function draw(f) {
   const [fx0, fy0] = toS(0, 0);
   g.strokeStyle = "#3b2c1f"; g.lineWidth = 3; g.strokeRect(fx0, fy0, W * V.s, H * V.s);
 
+  if (MENU) { drawLabels(); return; }   // behind the menus: the field, empty
   if (S.phase === "deploy") {
     const [dx0] = toS(0, 0), [dx1] = toS(MAP.zone[0], 0);
     g.fillStyle = "rgba(52,83,155,.10)"; g.fillRect(dx0, fy0, dx1 - dx0, H * V.s);
@@ -2549,7 +2565,8 @@ cv.addEventListener("mousedown", (e) => {
   if (!S) return;
   const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
   if (e.button === 1 || (e.button === 0 && e.altKey)) { drag = { kind: "pan", sx: px, sy: py, vx: V.x, vy: V.y }; e.preventDefault(); return; }
-  if (e.button === 2) { if (canCommand() && mine().length) drag = { kind: "order", sx: px, sy: py, on: unitAt(px, py) }; return; }
+  // Right button: a click gives an order; a drag draws a box to choose units. Shift and drag sets the facing of a march.
+  if (e.button === 2) { drag = { kind: "right", sx: px, sy: py, on: unitAt(px, py), facing: e.shiftKey }; return; }
   if (e.button !== 0) return;
   const u = unitAt(px, py);
   if (aim === "support" && u && u.side === PLAYER && !sel.has(u.id)) { for (const m of mine()) orderSupport(S, m, u, MAP); aim = null; paintSide(); return; }
@@ -2559,13 +2576,19 @@ cv.addEventListener("mousedown", (e) => {
     drag = { kind: "unit", sx: px, sy: py, last: toW(px, py) };
     return;
   }
-  drag = { kind: "box", sx: px, sy: py, on: u, shift: e.shiftKey };
+  // Left button: Shift and drag draws a box; otherwise a drag on the ground grabs the map, and a click chooses.
+  drag = e.shiftKey ? { kind: "box", sx: px, sy: py, on: u, shift: true } : { kind: "grab", sx: px, sy: py, vx: V.x, vy: V.y, on: u };
 });
 addEventListener("mousemove", (e) => {
   const r = cv.getBoundingClientRect();
   mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top;
   mouse.in = mouse.x >= 0 && mouse.y >= 0 && mouse.x <= r.width && mouse.y <= r.height;
   if (!S) return;
+  // A press becomes a drag once the pointer moves a few pixels.
+  if (drag && drag.kind === "grab" && hyp(mouse.x - drag.sx, mouse.y - drag.sy) > 5) { drag.kind = "pan"; cv.classList.add("grabbing"); }
+  if (drag && drag.kind === "right" && hyp(mouse.x - drag.sx, mouse.y - drag.sy) > 8) {
+    if (drag.facing && canCommand() && mine().length) drag.kind = "order"; else drag = { kind: "box", sx: drag.sx, sy: drag.sy, on: null, shift: false };
+  }
   if (drag && drag.kind === "pan") { V.x = drag.vx - (mouse.x - drag.sx) / V.s; V.y = drag.vy - (mouse.y - drag.sy) / V.s; return; }
   if (drag && drag.kind === "unit") {
     const [wx, wy] = toW(mouse.x, mouse.y), dx = wx - drag.last[0], dy = wy - drag.last[1];
@@ -2582,6 +2605,19 @@ addEventListener("mousemove", (e) => {
 addEventListener("mouseup", (e) => {
   if (!drag || !S) return;
   const d = drag; drag = null;
+  cv.classList.remove("grabbing");
+  if (d.kind === "pan") return;
+  // A left click: choose the unit under the pointer, or clear the choice on empty ground.
+  if (d.kind === "grab") { sel.clear(); if (d.on) sel.add(d.on.id); aim = null; paintSide(); return; }
+  // A right click without a drag: the order, as before.
+  if (d.kind === "right") {
+    if (!canCommand() || !mine().length) return;
+    const [wx, wy] = toW(d.sx, d.sy);
+    if (d.on && d.on.side !== PLAYER) return commandEnemy(d.on);
+    if (d.on && d.on.side === PLAYER && S.phase === "plan" && !sel.has(d.on.id)) { for (const m of mine()) orderSupport(S, m, d.on, MAP); aim = null; return paintSide(); }
+    commandGround(wx, wy, null);
+    return;
+  }
   if (d.kind === "unit") {
     for (const u of mine()) { const p = snap(MAP, u.type, u.x, u.y, PLAYER); u.x = u.px = p.x; u.y = u.py = p.y; }
     paintSide(); return;
@@ -2669,6 +2705,7 @@ function paintSide() {
   if (!S) return;
   if (!RP) garrisons(S, MAP, false);
   const us = mine(), side = $("side");
+  if (MENU) { side.innerHTML = ""; paintTop(); return; }
   let html = "";
   if (us.length === 1) {
     const u = us[0], k = KINDS[u.kind];
@@ -2689,7 +2726,7 @@ function paintSide() {
   } else if (us.length > 1) {
     html += `<h2>${us.length} units</h2><div class="sub">${us.map(u => esc(u.short)).join(", ")}</div>`;
   } else {
-    html += `<h2>${esc(SIDES[PLAYER].army)}</h2><div class="sub">${S.phase === "deploy" ? "Deploy your advance guard, then begin the battle." : "Click a unit, or drag a box round several."}</div>`;
+    html += `<h2>${esc(SIDES[PLAYER].army)}</h2><div class="sub">${S.phase === "deploy" ? "Deploy your advance guard, then begin the battle." : "Click a unit, or right-drag a box round several. Drag the map to move it."}</div>`;
   }
   if (us.length && canCommand()) {
     const types = new Set(us.map(u => u.type)), one = types.size === 1 ? [...types][0] : null;
@@ -2708,8 +2745,8 @@ function paintSide() {
         : aim === "support" ? "Now click the friendly unit to support."
         : aim ? `Now click an enemy unit to ${aim}. Horse charges and guns fire whatever you choose.`
         : pinned ? `<b>Pinned in a fight.</b> It will not march or attack elsewhere. Press <b>F</b> and right-click to pull it out, or send others in to help.`
-        : `<b>Right-click</b> the ground to march; drag to set the facing. <b>Right-click an enemy</b> to ${us.length === 1 ? { charge: "charge it", bombard: "bombard it", assault: "assault it with the bayonet", engage: "close to musket range and fire" }[defaultMode(us[0])] : "attack it"}. <b>Right-click a friend</b> to support it. Hover a button to see what it does.`}</p>`;
-    } else html += `<p class="note">Drag your units anywhere in the shaded ground, or right-click to place the ones you have chosen. Drag while you right-click to turn them.</p>`;
+        : `<b>Right-click</b> the ground to march; Shift and right-drag to set the facing. <b>Right-click an enemy</b> to ${us.length === 1 ? { charge: "charge it", bombard: "bombard it", assault: "assault it with the bayonet", engage: "close to musket range and fire" }[defaultMode(us[0])] : "attack it"}. <b>Right-click a friend</b> to support it. Hover a button to see what it does.`}</p>`;
+    } else html += `<p class="note">Drag your units anywhere in the shaded ground, or right-click to place the ones you have chosen. Shift and right-drag to turn them.</p>`;
   }
   // The roster.
   html += `<h3>${S.phase === "deploy" ? "Your advance guard" : "Your brigades"}</h3><div class="roster">${S.units.filter(u => u.side === PLAYER).map(u =>
@@ -2745,7 +2782,7 @@ function paintSide() {
 }
 function paintTop() {
   $("clock").textContent = clockOf(S.tick);
-  $("turnNo").textContent = (S.phase === "deploy" ? "Deployment" : `Turn ${Math.min(S.turn, TURNS)} of ${TURNS}`) + (S.wx ? ` · ${WEATHER[S.wx.kind].name}` : "");
+  $("turnNo").textContent = (S.phase === "deploy" ? "Deployment" : `Turn ${Math.min(S.turn, TURNS)} of ${TURNS}`) + (S.wx && !MENU ? ` · ${WEATHER[S.wx.kind].name}` : "");
   $("replayBtn").hidden = !(REC && REC.length > 1 && (S.phase === "plan" || S.phase === "replay"));
   $("replayBtn").textContent = S.phase === "replay" ? "Replaying…" : "↺ Replay turn";
   if (MAP.obj != null) {
@@ -2763,7 +2800,7 @@ function paintTop() {
   $("skipBtn").hidden = S.phase !== "resolve" && S.phase !== "replay";
   $("waitBtn").hidden = !WAIT && !(S.phase === "plan" && S.quiet >= 1);
   $("waitBtn").textContent = WAIT ? "Stop waiting" : "Wait ▸▸";
-  $("banner").hidden = S.phase !== "deploy";
+  $("banner").hidden = S.phase !== "deploy" || MENU;
   if (S.phase === "deploy") $("banner").innerHTML = "<b>Place your troops</b> in the shaded ground. The rest of the army comes up by road: see the arrows, or open the <b>Battle plan</b>. Then <b>Begin battle</b>.";
 }
 /* What the pointer is over, and what an attack on it would likely bring. */
@@ -2817,11 +2854,12 @@ function groundNote(u) {
 
 /* ───────── Dialogs ───────── */
 function showDialog(html) { $("dialog").innerHTML = html; $("dialog").classList.remove("wide"); $("veil").hidden = false; }
-function closeDialog() { $("veil").hidden = true; }
+function closeDialog() { $("veil").hidden = true; $("veil").classList.remove("menu"); if (MENU) { MENU = false; paintSide(); } }
+let MENU = false;   // the start screen and the campaign screens: the map shows empty behind them
 const CREST = `<svg class="crest" viewBox="0 0 80 80"><circle cx="40" cy="40" r="37" fill="#34539b" stroke="#c9a24a" stroke-width="3"/><path d="M40 16l6 14 15 1-12 9 4 15-13-8-13 8 4-15-12-9 15-1z" fill="#c9a24a"/><path d="M22 60h36" stroke="#c9a24a" stroke-width="3"/></svg>`;
 const KEYS_HTML = `<div class="keys">
-  <kbd>Click</kbd><span>Choose a unit. Drag a box to choose several; Shift adds to the choice.</span>
-  <kbd>Right-click ground</kbd><span>March there. Drag while you right-click to set the way they face on arrival.</span>
+  <kbd>Click</kbd><span>Choose a unit. Right-drag a box to choose several, or Shift and drag to add to the choice.</span>
+  <kbd>Right-click ground</kbd><span>March there. Hold Shift and right-drag to set the way they face on arrival.</span>
   <kbd>Right-click enemy</kbd><span>Attack it: infantry in column assaults, in line engages with fire; horse charges; guns bombard.</span>
   <kbd>Right-click friend</kbd><span>Support it: follow behind, and go in if its fight turns bad. If it is in a fight now, go straight in.</span>
   <kbd>1 2 3</kbd><span>Line, column, square. Guns: unlimbered or limbered. A change takes time, and green troops are slow.</span>
@@ -2832,7 +2870,7 @@ const KEYS_HTML = `<div class="keys">
   <kbd>R</kbd><span>Support the next friend you click. ${ORDER_HELP.support}</span>
   <kbd>C</kbd><span>Cautious, on or off. ${ORDER_HELP.cautious}</span>
   <kbd>Space</kbd><span>End the turn. Both armies' orders play out together for five minutes.</span>
-  <kbd>Wheel · WASD · Alt-drag</kbd><span>Zoom and move the map. <kbd>0</kbd> shows the whole field. <kbd>Tab</kbd> steps through your units.</span>
+  <kbd>Drag · Wheel · WASD</kbd><span>Drag the ground to move the map; the wheel zooms. <kbd>0</kbd> shows the whole field. <kbd>Tab</kbd> steps through your units.</span>
 </div>`;
 /* How to win, in a few lines, for the battle in hand. */
 function winText() {
@@ -2846,7 +2884,14 @@ function winText() {
   return `<b>Break the enemy army</b> before nightfall at 19:00. If neither army breaks, the winner is the side with more village points and fewer losses. Each village scores points for every hour you hold it${star ? `; ${esc(star.name)} ★ scores ${star.value}` : ""}.`;
 }
 function scenarioPicker() {
-  return `<div class="scs">${SCENARIOS.map(c => `<button data-sc="${c.id}" class="${c.id === S.sc ? "on" : ""}"><b>${esc(c.name)}</b><span>${esc(c.kind)}</span></button>`).join("")}</div>`;
+  return `<select id="scSel" aria-label="Single battle">${SCENARIOS.map(c => `<option value="${c.id}"${c.id === S.sc ? " selected" : ""}>${esc(c.name)} · ${esc(c.kind)}</option>`).join("")}</select>`;
+}
+/* The weather is only known once you take the field. */
+function showWeather() {
+  const k = WEATHER[S.wx.kind];
+  log(S, null, `The weather: ${k.name.toLowerCase()}.`);
+  $("weatherNote").innerHTML = wxLine(); $("weatherNote").hidden = false;
+  clearTimeout(showWeather.t); showWeather.t = setTimeout(() => { $("weatherNote").hidden = true; }, 9000);
 }
 /*
   Music: real recordings, all free to use (see music/CREDITS.md). One track plays at a time, and changes with the
@@ -2903,23 +2948,21 @@ function diffPicker() {
 }
 function showStart() {
   S.phase = "deploy"; music("menu"); paintMusic();
+  MENU = true; $("veil").classList.add("menu");
   const C = scenarioOf(S);
   const going = CAMP && CAMP.n < CAMP_N;
   showDialog(`${CREST}<h1>Marshal</h1><p>Napoleonic battle command</p>
-    <div class="campbox"><div><b>Campaign</b><span>${going ? `Battle ${CAMP.n + 1} of ${CAMP_N}. ${campRecordWord(CAMP)}` : "Five battles with one army. Your veterans carry on from battle to battle, and recruits fill the gaps."}</span>
+    <div class="campbox"><div><b>Campaign</b><span>${going ? `Battle ${CAMP.n + 1} of ${CAMP_N}. ${campRecordWord(CAMP)}` : "Five battles with one army."}</span>
       ${going ? `<button class="alt" id="cNew">Start a new campaign</button>` : ""}</div>
       <button class="go" id="cGo">${going ? "Continue" : "Begin"}</button></div>
-    <p class="or">Or fight a single battle:</p>
-    ${scenarioPicker()}
-    <p>${esc(C.blurb)}</p>
+    <div class="single"><b>Single battle</b>${scenarioPicker()}</div>
+    <p class="blurb">${esc(C.blurb)}</p>
     <div class="win">${winText()}</div>
-    ${wxLine()}
     ${diffPicker()}
-    <p style="font-size:.86rem;color:var(--ink-2)">You command the blue army, on the west. Both armies move at once, five minutes at a time. Open the <b>Battle plan</b> to see when your columns come up, and the <b>Guide</b> to learn the troops and the ground.</p>
-    <div class="row"><button class="go" id="dGo">Take command</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dNew">Another field</button></div>`);
-  $("dGo").onclick = () => { closeDialog(); paintSide(); music("deploy"); };
+    <div class="row"><button class="go" id="dGo">Take command</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dNew" title="The same battle on a new map">Another field</button></div>`);
+  $("dGo").onclick = () => { closeDialog(); paintSide(); music("deploy"); showWeather(); };
   $("dNew").onclick = () => { start((Math.random() * 2 ** 31) | 0, S.sc); showStart(); };
-  $("dialog").querySelectorAll("[data-sc]").forEach(b => b.onclick = () => { start((Math.random() * 2 ** 31) | 0, b.dataset.sc); showStart(); });
+  $("scSel").onchange = (e) => { start((Math.random() * 2 ** 31) | 0, e.target.value); showStart(); };
   $("cGo").onclick = () => going ? campContinue() : campBegin();
   $("dialog").querySelectorAll("[data-diff]").forEach(b => b.onclick = () => {
     DIFF = b.dataset.diff; try { localStorage.setItem("marshal-diff", DIFF); } catch {}
@@ -3346,6 +3389,7 @@ function frame(now) {
 function start(seed, sc, camp = null, saved = null) {
   ({ S, MAP } = (({ S, map }) => ({ S, MAP: map }))(newBattle(seed, sc, camp, camp ? (CAMP && CAMP.diff) || "normal" : DIFF)));
   if (saved) S = saved;
+  else S.wx = rollWeather(Math.random);   // fresh weather each time, whatever the map
   REC = null; RP = null; AFTER = null; WAIT = null; $("afterBar").hidden = true;
   base = buildBase(MAP); contours = buildContours(MAP); cache = null;
   sel.clear(); aim = null; hover = null; play = null;

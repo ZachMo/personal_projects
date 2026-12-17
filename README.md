@@ -885,7 +885,12 @@ pairs of guns. So a unit's shape shows its size and its formation.
 Turns are five minutes long, from 13:00 to nightfall at 19:00. You give orders, then both
 armies' orders play out together.
 
-**Weather, smoke and dusk.** Each battle has its own weather: clear, overcast, rain or morning
+**Controls.** Drag the ground to move the map, and use the wheel to zoom. Click a unit to choose
+it, and right-drag a box to choose several. Right-click to give an order; hold Shift and
+right-drag to set the way the units face when they arrive.
+
+**Weather, smoke and dusk.** The weather is rolled afresh each time you take the field, and you
+learn it only then: clear, overcast, rain or morning
 mist. Rain cuts the view and wets the powder, so muskets fire much worse. Mist hides almost
 everything until it lifts at about 14:30. Every shot leaves powder smoke that drifts with the
 wind (shown bottom right) and thins over a few minutes. Thick smoke hides what is behind it,

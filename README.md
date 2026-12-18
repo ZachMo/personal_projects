@@ -920,7 +920,8 @@ you on the attack (Strike first, Storm the heights) and a loss puts you on the d
 the bridge, Hold on). The enemy keeps one commander for the whole war. Battles score +2 for a
 decisive victory down to −2 for a crushing defeat, and the last counts double. The total
 decides the end: unconditional surrender, the enemy asks for terms, you sue for peace, or
-total capitulation. The campaign saves in the browser at the end of every turn.
+total capitulation. If a battle is lost, **Surrender** at the top ends it as a plain defeat (−1, not −2),
+and every unit keeps the men it still has. The campaign saves in the browser at the end of every turn.
 
 **Six scenarios.** Pick one on the start screen:
 
@@ -999,7 +1000,7 @@ shown by a green dot. A set unit defends and fires better. The orders:
 - **Room in villages:** the crossroads gives cover to three units of foot or guns from each side, and a smaller village to two. The first in get it; the rest stand packed in the lanes with none. Horse gets no cover in a village.
 - **Woods:** cover from fire for all, and foot is harder to break there. Horse keeps the cover from fire but gets no help against an assault. Infantry forms square only against horse it can see, so horse that rides out of a wood close by can catch it before it forms.
 - **A quiet field:** after 15:00, an enemy general who is losing, with every column up, draws off once half an hour passes with no fighting, and you win. When nothing is happening, **Wait ▸▸** plays turns at full speed until something does.
-- **Play a friend:** choose **Online** on the first screen. The host picks the battle and the army, and gets a four-letter room code; the friend joins with it. Only the orders travel. Both browsers start each turn from the same field, give the west's orders and then the east's, and play the same five minutes. After each turn the host sends a checksum, and if the friend's field differs, the host sends its own. Messages go over a Supabase Realtime broadcast channel, as in Burger Barons. A closed page can **Rejoin** from the same browser.
+- **Play a friend:** choose **Online** on the first screen. The host picks the battle and the army, and gets a four-letter room code; the friend joins with it. Only the orders travel. Both browsers start each turn from the same field, give the west's orders and then the east's, and play the same five minutes. After each turn the host sends a checksum, and if the friend's field differs, the host sends its own. Messages go over a Supabase Realtime broadcast channel, as in Burger Barons. A closed page can **Rejoin** from the same browser. **Surrender** at the top gives the battle to your friend. If your orders for the turn are already sent, you surrender when that turn has played.
 - **Cautious:** an on-off setting. The unit pulls back by itself when shaken, before it
   breaks.
 

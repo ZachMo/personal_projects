@@ -212,6 +212,7 @@
     <button class="hbtn" id="planBtn" title="Your objective, and when each column comes up">Battle plan</button>
     <button class="hbtn" id="helpBtn" title="Controls, troops, ground and the rules">? Guide</button>
     <button class="hbtn" id="musicBtn" title="Music on or off">♪ On</button>
+    <button class="hbtn" id="yieldBtn" title="Give up the battle and march off. It counts as a defeat." hidden>Surrender</button>
     <button class="hbtn" id="menuBtn" title="Choose another battle, or the campaign">Menu</button>
     <button class="hbtn" id="waitBtn" title="Nothing happening? Play turns at full speed until something does: a shot, a fight, an enemy coming into view, or your own column coming up." hidden>Wait ▸▸</button>
     <button class="go" id="endBtn">End turn</button>
@@ -2846,11 +2847,14 @@ function paintTop() {
   b.disabled = S.phase === "resolve" || S.phase === "replay" || NET.wait;
   $("skipBtn").hidden = S.phase !== "resolve" && S.phase !== "replay";
   $("waitBtn").hidden = !WAIT && !(S.phase === "plan" && S.quiet >= 1);
+  $("yieldBtn").hidden = !(NET.on || S.camp) || S.phase === "over";
+  $("yieldBtn").disabled = NET.on ? NET.yieldNext : S.phase !== "plan" && S.phase !== "deploy";
+  $("yieldBtn").textContent = NET.yieldNext ? "Surrendering…" : "Surrender";
   $("waitBtn").textContent = WAIT ? "Stop waiting" : "Wait ▸▸";
   $("banner").hidden = !(S.phase === "deploy" || NET.wait) || MENU;
   if (NET.wait) {
     const long = performance.now() - NET.waitT > 45000;
-    $("banner").innerHTML = `<b>Orders sent.</b> Waiting for your friend to end the turn…${long ? ` If they lost the connection, they can come back with <b>Rejoin ${esc(NET.code)}</b>.` : ""}`;
+    $("banner").innerHTML = NET.yieldNext ? "<b>You will surrender</b> when this turn has played." : `<b>Orders sent.</b> Waiting for your friend to end the turn…${long ? ` If they lost the connection, they can come back with <b>Rejoin ${esc(NET.code)}</b>.` : ""}`;
   } else if (S.phase === "deploy") $("banner").innerHTML = "<b>Place your troops</b> in the shaded ground. The rest of the army comes up by road: see the arrows, or open the <b>Battle plan</b>. Then <b>Begin battle</b>.";
 }
 /* What the pointer is over, and what an attack on it would likely bring. */
@@ -3092,7 +3096,7 @@ const GUIDE = {
     list: Object.entries(PERSONAS).map(([k, p]) => [k[0].toUpperCase() + k.slice(1), p.note]),
     tips: ["An attacking general also picks a plan for the day: straight at the objective, round one side of it, a slow build-up that waits for every column, or a feint first.", "A defending general holds the line behind the village, pulls back out of your guns' sight when shelled, sends horse at guns left without a guard, and strikes back at shaken units near the village.", "A general who is outnumbered until its columns come up stands on the defensive and waits. When its army is all up, it attacks: scouts report it forming. A general who came early attacks at once, and holds what it took once your army is all up.", "The enemy reacts to what it sees. It turns to face men on its flank, covers its guns from horse, and clears roads its columns will need. Hide your moves in woods and behind hills."] },
   winning: { name: "Winning", intro: "Every scenario ends at nightfall, at 19:00, or sooner if an army breaks.",
-    list: [["Break them", "If the enemy army breaks, you win at once, whatever the scenario."], ["They draw off", "After 15:00, an enemy general who is losing, with every column up, gives up once half an hour passes with no fighting. You win."], ["Wait", "When all is quiet, Wait ▸▸ plays turns at full speed until something happens: a shot, a fight, an enemy coming into view, or your own column coming up."], ["Village points", "In the crossroads, the race, Strike first and Hold on, each village scores points every hour you hold it. A village is held by whoever was last alone in it: you do not need to leave troops there."], ["Uneven armies", "In Strike first and Hold on, one army is all on the field at 13:00 and the other comes up by road all afternoon, until it is the larger. The early army must win before then, or hold what it has. The late army must last until it is strong."], ["Objectives", "In Hold the bridge and Storm the heights, the only thing that counts at nightfall is who holds the objective."], ["Columns", "Most of each army is still on the march at the start. Open the Battle plan to see when yours come."], ["Difficulty", "Pick it on the start screen. Easy makes the enemy fire and fight a little worse, and your army a little steadier. Hard does the reverse. A campaign keeps the difficulty it began with."], ["After the battle", "Open the Battle map from the result to see where every unit went, hour by hour, and where the fights began. During a battle, Replay turn shows the last five minutes again."], ["Play a friend", "Choose Online on the first screen. The host picks the battle and the army, and gets a four-letter room code. The friend joins with it. You both give orders and end the turn, and the five minutes play out on both screens at once. Each of you sees only what your own men see, and your own army is always blue. If a page closes, open Marshal again and choose Rejoin. From the Menu you can also withdraw, and your friend wins."], ["Campaign", "Five battles with one army. Survivors gain experience, a little more if they won. Men lost are replaced by recruits, which waters experience down; a unit destroyed is raised again green. Before each battle you choose which unit takes each place, or rests. Win and you attack next; lose and you defend. The war ends in your enemy's surrender or yours, by your score over the five battles, with the last counting double."]] },
+    list: [["Break them", "If the enemy army breaks, you win at once, whatever the scenario."], ["They draw off", "After 15:00, an enemy general who is losing, with every column up, gives up once half an hour passes with no fighting. You win."], ["Wait", "When all is quiet, Wait ▸▸ plays turns at full speed until something happens: a shot, a fight, an enemy coming into view, or your own column coming up."], ["Village points", "In the crossroads, the race, Strike first and Hold on, each village scores points every hour you hold it. A village is held by whoever was last alone in it: you do not need to leave troops there."], ["Uneven armies", "In Strike first and Hold on, one army is all on the field at 13:00 and the other comes up by road all afternoon, until it is the larger. The early army must win before then, or hold what it has. The late army must last until it is strong."], ["Objectives", "In Hold the bridge and Storm the heights, the only thing that counts at nightfall is who holds the objective."], ["Columns", "Most of each army is still on the march at the start. Open the Battle plan to see when yours come."], ["Difficulty", "Pick it on the start screen. Easy makes the enemy fire and fight a little worse, and your army a little steadier. Hard does the reverse. A campaign keeps the difficulty it began with."], ["After the battle", "Open the Battle map from the result to see where every unit went, hour by hour, and where the fights began. During a battle, Replay turn shows the last five minutes again."], ["Play a friend", "Choose Online on the first screen. The host picks the battle and the army, and gets a four-letter room code. The friend joins with it. You both give orders and end the turn, and the five minutes play out on both screens at once. Each of you sees only what your own men see, and your own army is always blue. If a page closes, open Marshal again and choose Rejoin. To give up, choose Surrender at the top. Your friend wins."], ["Campaign", "Five battles with one army. Survivors gain experience, a little more if they won. Men lost are replaced by recruits, which waters experience down; a unit destroyed is raised again green. Before each battle you choose which unit takes each place, or rests. Win and you attack next; lose and you defend. The war ends in your enemy's surrender or yours, by your score over the five battles, with the last counting double. If a battle is lost, choose Surrender at the top: it counts as a defeat, not a crushing one, and your army keeps the men it still has."]] },
 };
 function showHelp(topic = "controls") {
   const t = GUIDE[topic];
@@ -3133,7 +3137,7 @@ let CAMP = null;
 try { CAMP = JSON.parse(localStorage.getItem(CAMP_KEY)); } catch { CAMP = null; }
 function campSave() { try { localStorage.setItem(CAMP_KEY, JSON.stringify(CAMP)); if (!CAMP.battle) localStorage.removeItem(CAMP_BATTLE_KEY); } catch {} }
 function campSaveBattle() { try { if (S.phase === "plan") localStorage.setItem(CAMP_BATTLE_KEY, JSON.stringify(S)); } catch {} }
-const resultWord = (x) => x.score >= 2 ? "Decisive victory" : x.score === 1 ? "Victory" : x.score === 0 ? "Drawn" : x.score === -1 ? "Defeat" : "Crushing defeat";
+const resultWord = (x) => x.score >= 2 ? "Decisive victory" : x.score === 1 ? "Victory" : x.score === 0 ? "Drawn" : x.score === -1 ? (x.kind === "withdraw" ? "Surrendered" : "Defeat") : "Crushing defeat";
 function campRecordWord(c) {
   const w = c.results.filter(x => x.score > 0).length, l = c.results.filter(x => x.score < 0).length;
   return c.results.length ? `So far: ${w} won, ${l} lost${c.results.length - w - l ? `, ${c.results.length - w - l} drawn` : ""}.` : "The first battle is next.";
@@ -3249,7 +3253,7 @@ function showCampEnd() {
 const SIGNAL_URL = "wss://tnaassoaraijvhswevvp.supabase.co/realtime/v1/websocket?apikey=sb_publishable_KSJZlg0qLmEOak6sP3WX0g_UDo8lz9Z&vsn=1.0.0";
 const NET_KEY = "marshal-online-v1";
 const NET = { on: false, role: null, code: null, me: Math.random().toString(36).slice(2, 10), peer: null, side: 0,
-  sig: null, k: 0, base: null, bases: {}, ord: {}, sums: {}, ok: {}, wait: false, waitT: 0, joining: false, pending: null, err: "" };
+  sig: null, k: 0, base: null, bases: {}, ord: {}, sums: {}, ok: {}, wait: false, waitT: 0, joining: false, pending: null, err: "", yieldNext: false, yieldK: null };
 const netKey = () => S.phase === "deploy" ? 0 : S.turn;
 function fnv(str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 async function pack(str) {
@@ -3308,7 +3312,7 @@ function netSave() {
 function netSaved() { try { const o = JSON.parse(localStorage.getItem(NET_KEY)); return o && o.base && Date.now() - o.t < 12 * 3600e3 ? o : null; } catch { return null; } }
 function netStop(forget = true) {
   const s = NET.sig; NET.sig = null; if (s) s.close();
-  Object.assign(NET, { on: false, role: null, code: null, peer: null, wait: false, joining: false, pending: null, bases: {}, ord: {}, sums: {}, ok: {}, base: null });
+  Object.assign(NET, { on: false, role: null, code: null, peer: null, wait: false, joining: false, pending: null, bases: {}, ord: {}, sums: {}, ok: {}, base: null, yieldNext: false, yieldK: null });
   PLAYER = 0;
   if (forget) try { localStorage.removeItem(NET_KEY); } catch {}
 }
@@ -3359,6 +3363,7 @@ async function netLoad(o) {
   paintSide();
   if (S.phase === "over") setTimeout(showResult, 300);
   netTry();
+  netYieldDue();
 }
 function netMsg(o) {
   if (o.t === "hello") {
@@ -3404,8 +3409,42 @@ function netCommit(k, c) {
   netSend({ t: "ord", k, c }); netSave();
   paintSide(); netTry();
 }
-/* Withdraw: you give up the field, and your friend wins. Sent as this turn's orders. */
-function netYield() { if (!NET.wait && (S.phase === "plan" || S.phase === "deploy")) netCommit(NET.k, [["yield"]]); }
+/* Surrender: you give up the field, and your friend wins. Sent as this turn's orders.
+   If this turn's orders are already sent, it is sent as the next turn's. */
+function netYield() {
+  if (!NET.on || S.phase === "over") return;
+  if (NET.wait || play) { NET.yieldNext = true; paintSide(); return; }
+  if (S.phase === "plan" || S.phase === "deploy") { NET.yieldNext = false; NET.yieldK = NET.k; netCommit(NET.k, [["yield"]]); }
+}
+function netYieldDue() { if (NET.yieldNext && !NET.wait && !play) netYield(); }
+function netAskYield() {
+  showDialog(`<h2>Surrender?</h2><p>Your army gives up the field, and your friend wins the battle. You cannot take this back.</p>
+    ${NET.wait ? `<p style="font-size:.86rem;color:var(--ink-2)">Your orders for this turn are already sent. You surrender when this turn has played.</p>` : ""}
+    <div class="row"><button class="go" id="dOk">Fight on</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dYield">Surrender</button></div>`);
+  $("dOk").onclick = closeDialog;
+  $("dYield").onclick = () => { closeDialog(); netYield(); };
+}
+/* Surrender in a campaign: a defeat, but not a crushing one, and the army keeps the men it still has. */
+function campAskYield() {
+  showDialog(`<h2>Surrender?</h2><p>Your army gives up the field and marches off in good order. The battle counts as a defeat, not a crushing one, and every man still with the colours lives to fight the next battle. You cannot take this back.</p>
+    <div class="row"><button class="go" id="dOk">Fight on</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dYield">Surrender</button></div>`);
+  $("dOk").onclick = closeDialog;
+  $("dYield").onclick = () => {
+    closeDialog();
+    if (!S.camp || (S.phase !== "plan" && S.phase !== "deploy")) return;
+    if (RP) endReplay();
+    WAIT = null; hover = null; drag = null;
+    S.result = { ...judge(S, MAP), winner: 1, kind: "withdraw", gave: 0,
+      why: "You surrender the field. Your army marches off in good order, and lives to fight again." };
+    S.phase = "over"; log(S, null, "Your army surrenders the field and marches off.");
+    paintSide(); setTimeout(showResult, 400);
+  };
+}
+$("yieldBtn").onclick = () => {
+  if (!S || S.phase === "over") return;
+  if (NET.on) { if (!NET.yieldNext) netAskYield(); }
+  else if (S.camp && (S.phase === "plan" || S.phase === "deploy")) campAskYield();
+};
 function netTry() {
   if (!NET.on || play) return;
   const k = NET.k, o = NET.ord[k];
@@ -3417,12 +3456,13 @@ function netTry() {
   S = JSON.parse(NET.base);
   if (gave != null) {
     S.result = { ...judge(S, MAP), winner: 1 - gave, kind: "withdraw", gave };
-    S.phase = "over"; log(S, null, `${SIDES[gave].army} draws off from the field.`);
+    NET.yieldNext = false;
+    S.phase = "over"; log(S, null, `${SIDES[gave].army} surrenders the field.`);
     netBase(); paintSide(); setTimeout(showResult, 400); return;
   }
   for (const s of [0, 1]) for (const c of o[s]) applyOrder(S, MAP, s, c);
   sight(S, MAP);
-  if (S.phase === "deploy") { S.phase = "plan"; track(S, 0); music("battle"); log(S, null, "The armies are in position. The battle begins."); netBase(); paintSide(); waitNext(); return; }
+  if (S.phase === "deploy") { S.phase = "plan"; track(S, 0); music("battle"); log(S, null, "The armies are in position. The battle begins."); netBase(); paintSide(); waitNext(); netYieldDue(); return; }
   S.phase = "resolve"; play = { done: 0, acc: 0 };
   REC = [snapshot()];
   paintSide();
@@ -3432,6 +3472,7 @@ function netAfterTurn() {
   netBase();
   const p = NET.pending; NET.pending = null;
   if (p && p.k >= NET.k) netLoad(p); else netTry();
+  netYieldDue();
 }
 // While waiting, send the orders again now and then, in case they went astray.
 setInterval(() => {
@@ -3439,6 +3480,8 @@ setInterval(() => {
   if (NET.joining) netSend({ t: "hello" });
   else {
     if (NET.wait && NET.ord[NET.k] && NET.ord[NET.k][NET.side]) netSend({ t: "ord", k: NET.k, c: NET.ord[NET.k][NET.side] });
+    // We surrendered: keep telling the friend, in case the word went astray.
+    if (NET.yieldK != null) netSend({ t: "ord", k: NET.yieldK, c: [["yield"]], re: 1 });
     // The guest is not yet sure its field matches the host's: ask again.
     if (NET.role === "guest" && NET.base && !NET.ok[NET.k] && (NET.wait || NET.sums[NET.k] != null)) netSend({ t: "need", k: NET.k, h: fnv(NET.base) });
   }
@@ -3520,7 +3563,7 @@ function netRejoin(o) {
 /* The result in your own words, whichever side you had. */
 function netWhy(r) {
   const win = r.winner === PLAYER, C = scenarioOf(S), v = MAP.obj != null ? MAP.villages[MAP.obj] : null;
-  if (r.kind === "withdraw") return r.gave === PLAYER ? "You draw off and leave the field to your friend." : "Your friend draws off. The field is yours.";
+  if (r.kind === "withdraw") return r.gave === PLAYER ? "You surrender, and the field is your friend's." : "Your friend surrenders. The field is yours.";
   if (r.kind === "both") return "Both armies are broken. The field belongs to whoever is left standing on it.";
   if (r.kind === "decisive") return win ? "The enemy army has broken and streams from the field." : "Your army has broken. The day is lost.";
   if (r.kind === "draw") return "Night falls on a field neither army can claim.";
@@ -3693,12 +3736,11 @@ $("helpBtn").onclick = () => showHelp();
 $("planBtn").onclick = () => { if (S) showPlan(); };
 $("menuBtn").onclick = () => {
   if (NET.on && S.phase !== "over") {
-    showDialog(`<h2>Leave this battle?</h2><p>Leave for now, and you can come back with <b>Rejoin ${esc(NET.code)}</b> under <b>Play a friend</b>. Your friend waits for you. Or withdraw, and your friend wins.</p>
-      ${NET.wait ? `<p style="font-size:.86rem;color:var(--ink-2)">You can withdraw once this turn is played.</p>` : ""}
-      <div class="row"><button class="go" id="dOk">Back to the field</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dLeave">Leave for now</button>${NET.wait ? "" : `<button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dYield">Withdraw</button>`}</div>`);
+    showDialog(`<h2>Leave this battle?</h2><p>Leave for now, and you can come back with <b>Rejoin ${esc(NET.code)}</b> under <b>Play a friend</b>. Your friend waits for you. To give up the battle, choose <b>Surrender</b>.</p>
+      <div class="row"><button class="go" id="dOk">Back to the field</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dLeave">Leave for now</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dYield">Surrender</button></div>`);
     $("dOk").onclick = closeDialog;
     $("dLeave").onclick = () => { const sc = S.sc; netStop(false); start((Math.random() * 2 ** 31) | 0, sc); showStart(); };
-    if (!NET.wait) $("dYield").onclick = () => { closeDialog(); netYield(); };
+    $("dYield").onclick = netAskYield;
     return;
   }
   if (NET.on) { const sc = S.sc; netStop(); start((Math.random() * 2 ** 31) | 0, sc); return showStart(); }

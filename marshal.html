@@ -181,6 +181,9 @@
   .up { color: var(--good); } .down { color: var(--bad); }
   .diffs { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; font-size: .84rem; }
   .diffs button { background: var(--paper-2); border: 1px solid var(--line); border-radius: 3px; padding: 3px 10px; font-size: .84rem; }
+  .room { font: 700 2rem/1.2 Georgia, serif; letter-spacing: .25em; text-align: center; margin: 4px 0 10px; }
+  input.room { display: block; width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--paper); color: var(--ink); text-transform: uppercase; }
+  .sidepick { flex-wrap: wrap; margin-bottom: 10px; }
   .diffs button.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
   .diffs span { color: var(--ink-2); font-style: italic; font-size: .78rem; }
   .wxline { font-size: .86rem; margin: 6px 0; }
@@ -1080,6 +1083,26 @@ function orderSupport(S, u, friend, map = null) {
   }
   u.order = { kind: "support", target: friend.id, path: null, i: 0, repath: 0 };
 }
+/*
+  An order as plain data, so that it can be sent to another browser and given there in the same way.
+  Online, both browsers start each turn from the same field, give side 0's orders and then side 1's, and play it.
+*/
+function applyOrder(S, map, side, c) {
+  const u = byId(S, c[1]);
+  if (!u || u.side !== side || u.gone) return;
+  const k = c[0];
+  if (k === "move") orderMove(S, map, u, c[2], c[3], c[4], !!c[5]);
+  else if (k === "att") orderAttack(S, u, byId(S, c[2]), c[3]);
+  else if (k === "form") orderForm(S, u, c[2]);
+  else if (k === "hold") orderHold(S, u);
+  else if (k === "sup") orderSupport(S, u, byId(S, c[2]), map);
+  else if (k === "caut") u.cautious = !!c[2];
+  else if (k === "place" && S.phase === "deploy" && inDeploy(map, side, c[2])) {
+    u.x = u.px = c[2]; u.y = u.py = c[3]; u.face = u.pf = c[4];
+    if (FORMS[u.type].includes(c[5])) { u.form = c[5]; u.formTo = null; }
+    u.cautious = !!c[6];
+  }
+}
 /* What a right-click on an enemy means for this unit. */
 function defaultMode(u) { return u.type === "cav" ? "charge" : u.type === "art" ? "bombard" : u.form === "column" ? "assault" : "engage"; }
 
@@ -1153,7 +1176,7 @@ function moveUnit(S, map, u) {
     const reach = u.type === "art" ? KINDS[u.kind].range : u.type === "inf" ? 380 : 0;
     if (!reach) return;
     let best = null, bd = reach;
-    for (const e of S.units) if (!e.gone && e.side !== u.side && !e.routing) { const d = distTo(u.x, u.y, e); if (d < bd) { bd = d; best = e; } }
+    for (const e of S.units) if (!e.gone && e.side !== u.side && !e.routing && S.seen[u.side].includes(e.id)) { const d = distTo(u.x, u.y, e); if (d < bd) { bd = d; best = e; } }
     if (best) {
       const p = nearestOn(u.x, u.y, best), ang = Math.atan2(p.y - u.y, p.x - u.x);
       if (Math.abs(angDiff(ang, u.face)) > (u.form === "line" ? 55 : 35) * DEG) turnToward(u, ang);
@@ -1205,8 +1228,9 @@ function moveUnit(S, map, u) {
     const p = nearestOn(u.x, u.y, t), d = hyp(p.x - u.x, p.y - u.y), ang = Math.atan2(p.y - u.y, p.x - u.x);
     if (u.type === "art") {
       const range = KINDS[u.kind].range;
-      if (d <= range * .85) { if (u.form === "limbered") orderForm(S, u, "unlimbered"); else turnToward(u, ang); return; }
-      if (u.form === "unlimbered") { if (d <= range) { turnToward(u, ang); return; } return orderForm(S, u, "limbered"); }
+      const clear = clearShot(map, u, p, d);
+      if (d <= range * .85 && clear) { if (u.form === "limbered") orderForm(S, u, "unlimbered"); else turnToward(u, ang); return; }
+      if (u.form === "unlimbered") { if (d <= range && clear) { turnToward(u, ang); return; } return orderForm(S, u, "limbered"); }
     }
     if (o.mode === "engage" && d <= 110) { turnToward(u, ang); return; }
     // A wavering unit will not go forward into the enemy.
@@ -1444,7 +1468,20 @@ function targetsFor(S, map, u) {
     list.push({ e, d, p, s });
   }
   list.sort((a, b) => b.s - a.s);
-  return list.filter((c, k) => k < 4 && !screened(S, map, u, c.p, c.d));
+  return list.filter((c, k) => k < 4 && clearShot(map, u, c.p, c.d) && !screened(S, map, u, c.p, c.d));
+}
+/*
+  A clear line of fire: no wood, village or crest between. Like sight, a unit at the edge of a wood or village can
+  fire out of it and be fired at, but not one deep inside, unless the enemy is close.
+*/
+function clearShot(map, u, p, d) {
+  const ho = elevAt(map, u.x, u.y) + 4, he = elevAt(map, p.x, p.y) + 2;
+  for (let s = 50; s < d - 50; s += 40) {
+    const t = s / d, x = lerp(u.x, p.x, t), y = lerp(u.y, p.y, t), c = map.ter[cellAt(x, y)];
+    if ((c === WOODS || c === TOWN) && s > 70 && d - s > 70) return false;
+    if (elevAt(map, x, y) > lerp(ho, he, t) + 1.5) return false;
+  }
+  return true;
 }
 function screened(S, map, u, p, d) {
   const hu = elevAt(map, u.x, u.y);
@@ -1468,7 +1505,7 @@ function fire(S, map, live) {
     if (!c) continue;
     let cas, art = u.type === "art";
     if (art) {
-      const k = KINDS[u.kind], hb = 1 + clamp((elevAt(map, u.x, u.y) - elevAt(map, c.e.x, c.e.y)) / 60, 0, .2);
+      const k = KINDS[u.kind], hb = 1 + clamp((elevAt(map, u.x, u.y) - elevAt(map, c.e.x, c.e.y)) / 60, -.25, .2);   // shot fired uphill buries itself in the slope
       cas = u.guns * k.dmg * hb * (c.d < 320 ? .3 * (1 - c.d / 380) * (c.e.charging ? 2 : 1) : .1 * clamp(1.2 - c.d / k.range, .15, 1));
     } else cas = u.men * FIRE[u.form] * .0012 * clamp((230 - c.d) / 170, 0, 1);
     cas *= EXP_F[u.exp] * (1 - u.fatigue / 300) * (u.morale < 35 ? .5 : u.morale < 60 ? .75 : 1) * (1 - u.disorder * .5) * (u.moved ? .4 : 1) * (u.formTo ? .3 : 1);
@@ -1633,9 +1670,11 @@ function canSee(map, o, e, now, S, mul = 1) {
   const d = hyp(e.x - o.x, e.y - o.y);
   if (d < 140) return true;
   const ho = elevAt(map, o.x, o.y) + 4, he = elevAt(map, e.x, e.y) + 2, te = map.ter[cellAt(e.x, e.y)];
-  let reach = 1000 + clamp((ho - he) * 18, -150, 500);
+  // A height lets you see farther. Looking up at one costs nothing: men on a crest stand against the sky.
+  let reach = 1000 + clamp((ho - he) * 18, 0, 500);
   if (te === WOODS) reach = 160; else if (te === TOWN) reach = 380;
-  if (e.fireT >= now - 2) reach = Math.max(reach, 650);
+  // The smoke of a volley shows where it came from; a battery's great cloud shows from as far as its guns reach.
+  if (e.fireT >= now - 2) reach = Math.max(reach, e.type === "art" ? 1300 : 650);
   if (d > Math.max(140, reach * mul)) return false;
   // Thick powder smoke hides what is behind it.
   if (S && smokeOn(S, o.x, o.y, e.x, e.y) > .8) return false;
@@ -2105,7 +2144,8 @@ const V = { s: .45, x: 0, y: 0, w: 0, h: 0, dpr: 1 };
 let sel = new Set(), hover = null, aim = null, drag = null, play = null, speed = 1, mouse = { x: 0, y: 0, in: false };
 const FX = { puffs: [], flashes: [], balls: [] };
 let base = null, cache = null, contours = null;
-const PLAYER = 0;
+let PLAYER = 0;   // the side you command: 0, the west, unless a friend online has it
+const tone = (side) => side === PLAYER ? 0 : 1;   // your army is blue on your screen, whichever side it is
 
 const toS = (x, y) => [(x - V.x) * V.s, (y - V.y) * V.s];
 const toW = (px, py) => [px / V.s + V.x, py / V.s + V.y];
@@ -2256,7 +2296,7 @@ function drawLabels() {
     const hld = S.holders[k];
     // A small flag: blue, red, or a plain pole if nobody holds it.
     g.strokeStyle = "#2a1d12"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y - r - 2); g.lineTo(x, y - r - 22); g.stroke();
-    g.fillStyle = hld == null ? "#d8c9a2" : hld === 0 ? "#34539b" : "#b0372d";
+    g.fillStyle = hld == null ? "#d8c9a2" : hld === PLAYER ? "#34539b" : "#b0372d";
     g.beginPath(); g.moveTo(x, y - r - 22); g.lineTo(x + 15, y - r - 17); g.lineTo(x, y - r - 12); g.closePath(); g.fill(); g.stroke();
     if (v.value > 1) halo("★", x + 9, y - r - 27, "11px Georgia, serif", "#7a5a14");
     if (MAP.obj === k) {
@@ -2330,7 +2370,7 @@ function drawFights(f) {
     const us = [...fight.m[0], ...fight.m[1]].map(id => byId(S, id)).filter(u => u && !u.gone);
     if (!us.length || !us.some(visible)) continue;
     const x = us.reduce((a, u) => a + lerp(u.px, u.x, f), 0) / us.length, y = us.reduce((a, u) => a + lerp(u.py, u.y, f), 0) / us.length;
-    const [sx, sy] = toS(x, y), bw = 54, share = (fight.p + 100) / 200, top = sy - 46;
+    const [sx, sy] = toS(x, y), bw = 54, share = (fight.p * (PLAYER ? -1 : 1) + 100) / 200, top = sy - 46;
     g.fillStyle = "rgba(241,232,208,.92)"; g.fillRect(sx - bw / 2 - 3, top - 15, bw + 6, 25);
     g.strokeStyle = "#5e2d24"; g.lineWidth = 1; g.strokeRect(sx - bw / 2 - 3, top - 15, bw + 6, 25);
     g.font = "bold 12px Georgia"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = "#7a1a10"; g.fillText("⚔", sx, top - 5);
@@ -2343,7 +2383,7 @@ function drawFights(f) {
 const SIDE_INK = [{ fill: [52, 83, 155], edge: "#14224a" }, { fill: [176, 55, 45], edge: "#4a120c" }];
 function drawUnit(u, f) {
   const x = lerp(u.px, u.x, f), y = lerp(u.py, u.y, f), face = u.pf + angDiff(u.face, u.pf) * f;
-  const L = layout(u), { f: fw, a } = axes(face), ink = SIDE_INK[u.side];
+  const L = layout(u), { f: fw, a } = axes(face), ink = SIDE_INK[tone(u.side)];
   const P = (lx, ly) => toS(x + a.x * lx - fw.x * ly, y + a.y * lx - fw.y * ly);
   // Paler as the unit's morale falls, flickering when it runs.
   const m = clamp(u.morale / 90, .25, 1), flick = u.routing ? (.45 + .3 * Math.sin(performance.now() / 120)) : u.abandoned != null ? .35 : 1;
@@ -2377,7 +2417,7 @@ function drawUnit(u, f) {
   if (isSet(u) && !u.routing && (chosen || hot || V.s > .5)) { const [cx, cy] = P(-L.hw - 8, 0); g.fillStyle = "#3f7d4a"; g.beginPath(); g.arc(cx, cy, 3, 0, 7); g.fill(); }
   if (V.s > .5 || chosen || hot) {
     const [lx, ly] = P(0, L.hd + 14);
-    halo(u.short, lx, ly, "600 10px Georgia, serif", u.side ? "#5c1913" : "#1b2d5c");
+    halo(u.short, lx, ly, "600 10px Georgia, serif", tone(u.side) ? "#5c1913" : "#1b2d5c");
   }
 }
 
@@ -2514,7 +2554,14 @@ function unitAt(px, py) {
   return best;
 }
 const mine = () => [...sel].map(id => byId(S, id)).filter(u => u && !u.gone && u.side === PLAYER);
-const canCommand = () => S.phase === "plan" || S.phase === "deploy";
+const canCommand = () => (S.phase === "plan" || S.phase === "deploy") && !NET.wait;
+/* Every order you give goes through here. Online, the turn's orders are kept and sent to your friend at End turn. */
+let ORDERS = [];
+function give(c) {
+  if (NET.wait) return;
+  if (S.phase === "plan") ORDERS.push(c);
+  applyOrder(S, MAP, PLAYER, c);
+}
 
 /* ───────── Giving orders ───────── */
 /* A right-click on the ground: march there. Several units keep their places relative to each other. */
@@ -2529,14 +2576,14 @@ function commandGround(wx, wy, face) {
       const p = snap(MAP, u.type, tx, ty, PLAYER);
       if (!inDeploy(MAP, PLAYER, p.x)) continue;
       u.x = u.px = p.x; u.y = u.py = p.y; if (face != null) u.face = u.pf = face;
-    } else if (aim === "fallback") orderMove(S, MAP, u, tx, ty, face ?? u.face, true);
-    else orderMove(S, MAP, u, tx, ty, face);
+    } else if (aim === "fallback") give(["move", u.id, tx, ty, face ?? u.face, 1]);
+    else give(["move", u.id, tx, ty, face ?? null]);
   }
   aim = null; paintSide();
 }
 function commandEnemy(t, mode) {
   if (S.phase !== "plan") return;
-  for (const u of mine()) orderAttack(S, u, t, mode || (aim && aim !== "fallback" && aim !== "support" ? aimMode(u) : defaultMode(u)));
+  for (const u of mine()) give(["att", u.id, t.id, mode || (aim && aim !== "fallback" && aim !== "support" ? aimMode(u) : defaultMode(u))]);
   aim = null; paintSide();
 }
 /* With Assault or Engage chosen, what each selected unit does: horse charges and guns fire whatever was asked. */
@@ -2546,15 +2593,15 @@ function setForm(k) {
   for (const u of mine()) {
     const f = FORMS[u.type][k];
     if (!f) continue;
-    if (S.phase === "deploy") { u.form = f; u.formTo = null; } else orderForm(S, u, f);
+    if (S.phase === "deploy") { u.form = f; u.formTo = null; } else give(["form", u.id, f]);
   }
   paintSide();
 }
-function holdAll() { if (S.phase === "plan") { for (const u of mine()) orderHold(S, u); paintSide(); } }
+function holdAll() { if (S.phase === "plan") { for (const u of mine()) give(["hold", u.id]); paintSide(); } }
 function toggleCautious() {
   if (!canCommand()) return;
   const us = mine(), on = !us.every(u => u.cautious);
-  for (const u of us) u.cautious = on;
+  for (const u of us) give(["caut", u.id, on]);
   paintSide();
 }
 const setAim = (k) => { if (S.phase === "plan") { aim = aim === k ? null : k; paintSide(); } };
@@ -2569,9 +2616,9 @@ cv.addEventListener("mousedown", (e) => {
   if (e.button === 2) { drag = { kind: "right", sx: px, sy: py, on: unitAt(px, py), facing: e.shiftKey }; return; }
   if (e.button !== 0) return;
   const u = unitAt(px, py);
-  if (aim === "support" && u && u.side === PLAYER && !sel.has(u.id)) { for (const m of mine()) orderSupport(S, m, u, MAP); aim = null; paintSide(); return; }
+  if (aim === "support" && u && u.side === PLAYER && !sel.has(u.id)) { for (const m of mine()) give(["sup", m.id, u.id]); aim = null; paintSide(); return; }
   if (aim && aim !== "support" && u && u.side !== PLAYER) { commandEnemy(u); return; }
-  if (S.phase === "deploy" && u && u.side === PLAYER) {
+  if (S.phase === "deploy" && u && u.side === PLAYER && !NET.wait) {
     if (!sel.has(u.id)) { if (!e.shiftKey) sel.clear(); sel.add(u.id); paintSide(); }
     drag = { kind: "unit", sx: px, sy: py, last: toW(px, py) };
     return;
@@ -2614,7 +2661,7 @@ addEventListener("mouseup", (e) => {
     if (!canCommand() || !mine().length) return;
     const [wx, wy] = toW(d.sx, d.sy);
     if (d.on && d.on.side !== PLAYER) return commandEnemy(d.on);
-    if (d.on && d.on.side === PLAYER && S.phase === "plan" && !sel.has(d.on.id)) { for (const m of mine()) orderSupport(S, m, d.on, MAP); aim = null; return paintSide(); }
+    if (d.on && d.on.side === PLAYER && S.phase === "plan" && !sel.has(d.on.id)) { for (const m of mine()) give(["sup", m.id, d.on.id]); aim = null; return paintSide(); }
     commandGround(wx, wy, null);
     return;
   }
@@ -2626,7 +2673,7 @@ addEventListener("mouseup", (e) => {
     const far = hyp(mouse.x - d.sx, mouse.y - d.sy) > 16;
     const [wx, wy] = toW(d.sx, d.sy);
     if (d.on && d.on.side !== PLAYER && !far) return commandEnemy(d.on);
-    if (d.on && d.on.side === PLAYER && !far && S.phase === "plan" && !sel.has(d.on.id)) { for (const m of mine()) orderSupport(S, m, d.on, MAP); aim = null; return paintSide(); }
+    if (d.on && d.on.side === PLAYER && !far && S.phase === "plan" && !sel.has(d.on.id)) { for (const m of mine()) give(["sup", m.id, d.on.id]); aim = null; return paintSide(); }
     commandGround(wx, wy, far ? Math.atan2(mouse.y - d.sy, mouse.x - d.sx) : null);
     return;
   }
@@ -2674,7 +2721,7 @@ function centreOn(u) { V.x = u.x - V.w / 2 / V.s; V.y = u.y - V.h / 2 / V.s; }
 
 /* ───────── Panels ───────── */
 const shapeIcon = (u, size = 16) => {
-  const c = u.side ? "#b0372d" : "#34539b";
+  const c = tone(u.side) ? "#b0372d" : "#34539b";
   if (u.type === "inf") return `<svg width="${size}" height="${size}" viewBox="0 0 16 16"><rect x="1" y="5" width="14" height="6" fill="${c}" stroke="#14224a"/></svg>`;
   if (u.type === "cav") return `<svg width="${size}" height="${size}" viewBox="0 0 16 16"><path d="M8 2 15 14H1z" fill="${c}" stroke="#14224a"/></svg>`;
   return `<svg width="${size}" height="${size}" viewBox="0 0 16 16"><circle cx="8" cy="9" r="5" fill="${c}" stroke="#14224a"/><path d="M8 9V1" stroke="#14224a" stroke-width="2"/></svg>`;
@@ -2762,7 +2809,7 @@ function paintSide() {
     const h = S.holders[k];
     return `<div class="vrow"><span>${v.value > 1 ? "★ " : ""}${esc(v.name)}</span><span style="color:${h == null ? "var(--muted)" : h === PLAYER ? "var(--blue)" : "var(--red)"}">${h == null ? "Nobody's" : h === PLAYER ? "Yours" : "Enemy's"} · ${v.value} an hour</span></div>`;
   }).join("")}`;
-  html += `<h3>Dispatches</h3><ul id="log">${S.log.slice(-60).reverse().filter(l => l.side === PLAYER || l.side == null || S.phase === "over" || /takes|Guard is broken/.test(l.text) || S.units.some(u => u.side === PLAYER && l.text.includes(u.name))).map(l => `<li class="s${l.side}"><span>${clockOf(l.t)}</span><b>${esc(l.text)}</b></li>`).join("") || `<li><span></span><b style="font-weight:400;color:var(--muted)">Nothing yet.</b></li>`}</ul>`;
+  html += `<h3>Dispatches</h3><ul id="log">${S.log.slice(-60).reverse().filter(l => l.side === PLAYER || l.side == null || S.phase === "over" || /takes|Guard is broken/.test(l.text) || S.units.some(u => u.side === PLAYER && l.text.includes(u.name))).map(l => `<li class="s${l.side == null ? "" : tone(l.side)}"><span>${clockOf(l.t)}</span><b>${esc(l.text)}</b></li>`).join("") || `<li><span></span><b style="font-weight:400;color:var(--muted)">Nothing yet.</b></li>`}</ul>`;
   side.innerHTML = html;
   side.querySelectorAll("[data-form]").forEach(b => b.onclick = () => setForm(+b.dataset.form));
   side.querySelectorAll("[data-id]").forEach(b => b.onclick = (e) => {
@@ -2790,18 +2837,21 @@ function paintTop() {
     $("vp").innerHTML = h === PLAYER ? `<i class="b">Yours</i>` : h == null ? "Nobody's" : `<i class="r">Enemy's</i>`;
     $("vpl").textContent = MAP.villages[MAP.obj].name; $("vpBox").title = "Hold this village at nightfall to win.";
   } else {
-    $("vp").innerHTML = `<i class="b">${S.vp[0].toFixed(1)}</i> – <i class="r">${S.vp[1].toFixed(1)}</i>`;
+    $("vp").innerHTML = `<i class="b">${S.vp[PLAYER].toFixed(1)}</i> – <i class="r">${S.vp[1 - PLAYER].toFixed(1)}</i>`;
     $("vpl").textContent = "Village points"; $("vpBox").title = "Each village scores its value for every hour it is held.";
   }
-  for (const s of [0, 1]) { const a = armyState(S, s); $("m" + s).style.width = a.resolve * 100 + "%"; $("m" + s + "t").textContent = Math.round(a.resolve * 100) + "%"; }
+  for (const s of [0, 1]) { const a = armyState(S, s ? 1 - PLAYER : PLAYER); $("m" + s).style.width = a.resolve * 100 + "%"; $("m" + s + "t").textContent = Math.round(a.resolve * 100) + "%"; }
   const b = $("endBtn");
-  b.textContent = S.phase === "deploy" ? "Begin battle" : S.phase === "resolve" ? "Fighting…" : S.phase === "replay" ? "Replaying…" : S.phase === "over" ? "Result" : "End turn";
-  b.disabled = S.phase === "resolve" || S.phase === "replay";
+  b.textContent = NET.wait ? "Waiting…" : S.phase === "deploy" ? "Begin battle" : S.phase === "resolve" ? "Fighting…" : S.phase === "replay" ? "Replaying…" : S.phase === "over" ? "Result" : "End turn";
+  b.disabled = S.phase === "resolve" || S.phase === "replay" || NET.wait;
   $("skipBtn").hidden = S.phase !== "resolve" && S.phase !== "replay";
   $("waitBtn").hidden = !WAIT && !(S.phase === "plan" && S.quiet >= 1);
   $("waitBtn").textContent = WAIT ? "Stop waiting" : "Wait ▸▸";
-  $("banner").hidden = S.phase !== "deploy" || MENU;
-  if (S.phase === "deploy") $("banner").innerHTML = "<b>Place your troops</b> in the shaded ground. The rest of the army comes up by road: see the arrows, or open the <b>Battle plan</b>. Then <b>Begin battle</b>.";
+  $("banner").hidden = !(S.phase === "deploy" || NET.wait) || MENU;
+  if (NET.wait) {
+    const long = performance.now() - NET.waitT > 45000;
+    $("banner").innerHTML = `<b>Orders sent.</b> Waiting for your friend to end the turn…${long ? ` If they lost the connection, they can come back with <b>Rejoin ${esc(NET.code)}</b>.` : ""}`;
+  } else if (S.phase === "deploy") $("banner").innerHTML = "<b>Place your troops</b> in the shaded ground. The rest of the army comes up by road: see the arrows, or open the <b>Battle plan</b>. Then <b>Begin battle</b>.";
 }
 /* What the pointer is over, and what an attack on it would likely bring. */
 function paintTip() {
@@ -2826,8 +2876,9 @@ function paintTip() {
       const why = u.form === "square" && a.type === "cav" ? " They are in square." : map0(u) === TOWN ? " They hold a village." : atCrossing(MAP, a) ? " You are at a crossing." : isSet(u) ? " They are set and waiting." : v.aspect !== "front" ? ` You would hit their ${v.aspect}.` : a.fatigue > 55 ? " Your men are tired." : "";
       html += `<div class="odds ${cls}">${mode === "charge" ? "Charge" : "Assault"}: ${word}.${why}</div><div style="font-size:.74rem;color:var(--muted)">As things stand now. Fire on the way in and their formation when you arrive will change it.</div>`;
     } else if (mode === "bombard") {
-      const d = distTo(a.x, a.y, u), range = KINDS[a.kind].range;
-      html += `<div class="odds ${d <= range ? "good" : "even"}">${d <= range ? `In range (${Math.round(d)} m)${d < 320 ? ", canister" : ""}` : `Out of range: the battery will move up`}.</div>`;
+      const p = nearestOn(a.x, a.y, u), d = hyp(p.x - a.x, p.y - a.y), range = KINDS[a.kind].range, clear = clearShot(MAP, a, p, d);
+      const up = elevAt(MAP, u.x, u.y) - elevAt(MAP, a.x, a.y) > 6 ? " Firing uphill: much of the shot is lost in the slope." : "";
+      html += `<div class="odds ${d <= range && clear ? "good" : "even"}">${d > range ? "Out of range: the battery will move up" : !clear ? "No clear line of fire: a wood, a village or a crest is in the way. The battery will move until it has one" : `In range (${Math.round(d)} m)${d < 320 ? ", canister" : ""}`}.${up}</div>`;
     } else html += `<div class="odds even">Engage: close to musket range and fire.</div>`;
   } else if (u.side === PLAYER && us.length && S.phase === "plan" && !sel.has(u.id)) html += `<div class="odds even">${fightOf(S, u) ? "Right-click to send help into its fight." : "Right-click to support this unit."}</div>`;
   tip.innerHTML = html; tip.hidden = false;
@@ -2873,10 +2924,11 @@ const KEYS_HTML = `<div class="keys">
   <kbd>Drag · Wheel · WASD</kbd><span>Drag the ground to move the map; the wheel zooms. <kbd>0</kbd> shows the whole field. <kbd>Tab</kbd> steps through your units.</span>
 </div>`;
 /* How to win, in a few lines, for the battle in hand. */
-function winText() {
+function winText() { return winTextFor(PLAYER); }
+function winTextFor(side) {
   const C = scenarioOf(S);
   if (C.win === "hold") {
-    const v = MAP.villages[MAP.obj], mine = C.holder === PLAYER;
+    const v = MAP.villages[MAP.obj], mine = C.holder === side;
     return mine ? `<b>Hold ${esc(v.name)}</b> until nightfall at 19:00. If any of your men are in it at the end, or the enemy never takes it, you win. Break the enemy army and you win at once; if your army breaks, you lose.`
       : `<b>Take ${esc(v.name)}</b> by nightfall at 19:00. The village is the enemy's until no enemy is left in it and your men are. Break the enemy army and you win at once; if your army breaks, you lose.`;
   }
@@ -2887,9 +2939,9 @@ function scenarioPicker() {
   return `<select id="scSel" aria-label="Single battle">${SCENARIOS.map(c => `<option value="${c.id}"${c.id === S.sc ? " selected" : ""}>${esc(c.name)} · ${esc(c.kind)}</option>`).join("")}</select>`;
 }
 /* The weather is only known once you take the field. */
-function showWeather() {
+function showWeather(logged = false) {
   const k = WEATHER[S.wx.kind];
-  log(S, null, `The weather: ${k.name.toLowerCase()}.`);
+  if (!logged) log(S, null, `The weather: ${k.name.toLowerCase()}.`);
   $("weatherNote").innerHTML = wxLine(); $("weatherNote").hidden = false;
   clearTimeout(showWeather.t); showWeather.t = setTimeout(() => { $("weatherNote").hidden = true; }, 9000);
 }
@@ -2956,6 +3008,8 @@ function showStart() {
       ${going ? `<button class="alt" id="cNew">Start a new campaign</button>` : ""}</div>
       <button class="go" id="cGo">${going ? "Continue" : "Begin"}</button></div>
     <div class="single"><b>Single battle</b>${scenarioPicker()}</div>
+    <div class="campbox online"><div><b>Play a friend</b><span>The battle above, online, against someone you know.</span></div>
+      <button class="go" id="oGo">Online</button></div>
     <p class="blurb">${esc(C.blurb)}</p>
     <div class="win">${winText()}</div>
     ${diffPicker()}
@@ -2964,6 +3018,7 @@ function showStart() {
   $("dNew").onclick = () => { start((Math.random() * 2 ** 31) | 0, S.sc); showStart(); };
   $("scSel").onchange = (e) => { start((Math.random() * 2 ** 31) | 0, e.target.value); showStart(); };
   $("cGo").onclick = () => going ? campContinue() : campBegin();
+  $("oGo").onclick = () => showOnline();
   $("dialog").querySelectorAll("[data-diff]").forEach(b => b.onclick = () => {
     DIFF = b.dataset.diff; try { localStorage.setItem("marshal-diff", DIFF); } catch {}
     start(S.seed, S.sc); showStart();
@@ -2992,8 +3047,8 @@ function showPlan() {
   const cmd = S.cmd[1 - PLAYER], told = S.told[1 - PLAYER];
   showDialog(`<h2>Battle plan</h2><p class="verdict">${esc(C.name)}</p>
     <div class="win">${winText()}</div>
-    <p><b>The enemy commander</b> is ${esc(cmd.name)}. ${told ? `Prisoners say ${esc(cmd.name.split(" ").pop())} is <b>${PERSONAS[cmd.persona].word}</b>. ${PERSONAS[cmd.persona].note}` : "Nobody knows yet what kind of general this is. Watch how the enemy moves: prisoners taken in the first hour will tell you more."}</p>
-    <p><b>Advice.</b> ${tips[C.id] || ""}</p>
+    ${NET.on ? `<p><b>The enemy commander</b> is your friend, at the head of the ${esc(SIDES[1 - PLAYER].army)}.</p>` : `<p><b>The enemy commander</b> is ${esc(cmd.name)}. ${told ? `Prisoners say ${esc(cmd.name.split(" ").pop())} is <b>${PERSONAS[cmd.persona].word}</b>. ${PERSONAS[cmd.persona].note}` : "Nobody knows yet what kind of general this is. Watch how the enemy moves: prisoners taken in the first hour will tell you more."}</p>`}
+    ${PLAYER === 0 ? `<p><b>Advice.</b> ${tips[C.id] || ""}</p>` : ""}
     ${wxLine()}
     <h3 style="margin:14px 0 2px;font-size:.95rem">Columns on the march</h3>
     <p style="font-size:.82rem;color:var(--ink-2);margin:2px 0">You have ${field} unit${field === 1 ? "" : "s"} on the field. Your columns come exactly on time if the road is clear. For the enemy, your scouts give only a rough hour.</p>
@@ -3032,12 +3087,12 @@ const GUIDE = {
   morale: { name: "Morale", intro: "Men who lose friends lose heart. The bar under each unit is its morale.",
     list: [["Steady", "Fights at full strength."], ["Shaken", "Fires worse."], ["Wavering", "Will not go forward, and may fall back on its own."], ["Routing", "Runs for the rear. Most routed units rally once they are clear of the enemy, weaker than before."], ["Fatigue", "Marching, charging and fighting tire men and horses. Rest brings them back."], ["Resolve", "The bars at the top. An army breaks when enough of it has run or fallen."]] },
   seeing: { name: "Seeing", intro: "You see only what your men see. The rest is fog.",
-    list: [["Range", "Open ground is seen about a kilometre off, farther from a height."], ["Hiding", "Woods hide troops until the enemy is within about 160 m. Villages hide them until about 380 m. A crest hides what stands behind it."], ["Firing", "Units that fire give themselves away: the flash and smoke can be seen 650 m off."], ["Powder smoke", "Every shot leaves smoke, and the wind carries it off. The arrow at the bottom left shows the wind. Thick smoke hides whatever is behind it, and men firing into it hit less. A long firefight can blind both sides."], ["Weather", "Clear days see far. Overcast skies see less, and smoke hangs about. Rain cuts the view and wets the powder: muskets fire much worse, guns a little worse. Morning mist hides almost everything until it lifts, by about 14:30."], ["Dusk", "From 18:00 the light goes, and by 19:00 you see half as far."], ["Last seen", "Faded markers show where enemy units were last seen, and when."], ["Scouts", "Light horse is your best scout. Send it ahead to find the enemy."]] },
+    list: [["Range", "Open ground is seen about a kilometre off, and up to 1.5 km from a height. Looking up at a height costs nothing: men on a crest stand against the sky."], ["Hiding", "Woods hide troops until the enemy is within about 160 m. Villages hide them until about 380 m. A crest hides what stands behind it."], ["Firing", "Units that fire give themselves away. A volley's smoke can be seen 650 m off, and a battery's from 1.3 km, as far as any gun can reach."], ["Line of fire", "To fire, a unit needs a clear line to its target: no wood, village or crest between. A unit at the edge of a wood or village can fire out and be fired at. One deep inside can be hit only from close by. Guns ordered to fire at a target they cannot hit move until they can."], ["Guns on a hill", "Guns on a height see far and fire a little harder downhill. Shot fired uphill loses up to a quarter of its force in the slope. But guns on a bare crest are seen by everyone, and their smoke gives them away."], ["Powder smoke", "Every shot leaves smoke, and the wind carries it off. The arrow at the bottom left shows the wind. Thick smoke hides whatever is behind it, and men firing into it hit less. A long firefight can blind both sides."], ["Weather", "Clear days see far. Overcast skies see less, and smoke hangs about. Rain cuts the view and wets the powder: muskets fire much worse, guns a little worse. Morning mist hides almost everything until it lifts, by about 14:30."], ["Dusk", "From 18:00 the light goes, and by 19:00 you see half as far."], ["Last seen", "Faded markers show where enemy units were last seen, and when."], ["Scouts", "Light horse is your best scout. Send it ahead to find the enemy."]] },
   enemy: { name: "Enemy generals", intro: "Each battle, the enemy has a new commander, and one of three kinds of general. After an hour of fighting, prisoners tell you which. Until then, watch what the enemy does.",
     list: Object.entries(PERSONAS).map(([k, p]) => [k[0].toUpperCase() + k.slice(1), p.note]),
     tips: ["An attacking general also picks a plan for the day: straight at the objective, round one side of it, a slow build-up that waits for every column, or a feint first.", "A defending general holds the line behind the village, pulls back out of your guns' sight when shelled, sends horse at guns left without a guard, and strikes back at shaken units near the village.", "A general who is outnumbered until its columns come up stands on the defensive and waits. When its army is all up, it attacks: scouts report it forming. A general who came early attacks at once, and holds what it took once your army is all up.", "The enemy reacts to what it sees. It turns to face men on its flank, covers its guns from horse, and clears roads its columns will need. Hide your moves in woods and behind hills."] },
   winning: { name: "Winning", intro: "Every scenario ends at nightfall, at 19:00, or sooner if an army breaks.",
-    list: [["Break them", "If the enemy army breaks, you win at once, whatever the scenario."], ["They draw off", "After 15:00, an enemy general who is losing, with every column up, gives up once half an hour passes with no fighting. You win."], ["Wait", "When all is quiet, Wait ▸▸ plays turns at full speed until something happens: a shot, a fight, an enemy coming into view, or your own column coming up."], ["Village points", "In the crossroads, the race, Strike first and Hold on, each village scores points every hour you hold it. A village is held by whoever was last alone in it: you do not need to leave troops there."], ["Uneven armies", "In Strike first and Hold on, one army is all on the field at 13:00 and the other comes up by road all afternoon, until it is the larger. The early army must win before then, or hold what it has. The late army must last until it is strong."], ["Objectives", "In Hold the bridge and Storm the heights, the only thing that counts at nightfall is who holds the objective."], ["Columns", "Most of each army is still on the march at the start. Open the Battle plan to see when yours come."], ["Difficulty", "Pick it on the start screen. Easy makes the enemy fire and fight a little worse, and your army a little steadier. Hard does the reverse. A campaign keeps the difficulty it began with."], ["After the battle", "Open the Battle map from the result to see where every unit went, hour by hour, and where the fights began. During a battle, Replay turn shows the last five minutes again."], ["Campaign", "Five battles with one army. Survivors gain experience, a little more if they won. Men lost are replaced by recruits, which waters experience down; a unit destroyed is raised again green. Before each battle you choose which unit takes each place, or rests. Win and you attack next; lose and you defend. The war ends in your enemy's surrender or yours, by your score over the five battles, with the last counting double."]] },
+    list: [["Break them", "If the enemy army breaks, you win at once, whatever the scenario."], ["They draw off", "After 15:00, an enemy general who is losing, with every column up, gives up once half an hour passes with no fighting. You win."], ["Wait", "When all is quiet, Wait ▸▸ plays turns at full speed until something happens: a shot, a fight, an enemy coming into view, or your own column coming up."], ["Village points", "In the crossroads, the race, Strike first and Hold on, each village scores points every hour you hold it. A village is held by whoever was last alone in it: you do not need to leave troops there."], ["Uneven armies", "In Strike first and Hold on, one army is all on the field at 13:00 and the other comes up by road all afternoon, until it is the larger. The early army must win before then, or hold what it has. The late army must last until it is strong."], ["Objectives", "In Hold the bridge and Storm the heights, the only thing that counts at nightfall is who holds the objective."], ["Columns", "Most of each army is still on the march at the start. Open the Battle plan to see when yours come."], ["Difficulty", "Pick it on the start screen. Easy makes the enemy fire and fight a little worse, and your army a little steadier. Hard does the reverse. A campaign keeps the difficulty it began with."], ["After the battle", "Open the Battle map from the result to see where every unit went, hour by hour, and where the fights began. During a battle, Replay turn shows the last five minutes again."], ["Play a friend", "Choose Online on the first screen. The host picks the battle and the army, and gets a four-letter room code. The friend joins with it. You both give orders and end the turn, and the five minutes play out on both screens at once. Each of you sees only what your own men see, and your own army is always blue. If a page closes, open Marshal again and choose Rejoin. From the Menu you can also withdraw, and your friend wins."], ["Campaign", "Five battles with one army. Survivors gain experience, a little more if they won. Men lost are replaced by recruits, which waters experience down; a unit destroyed is raised again green. Before each battle you choose which unit takes each place, or rests. Win and you attack next; lose and you defend. The war ends in your enemy's surrender or yours, by your score over the five battles, with the last counting double."]] },
 };
 function showHelp(topic = "controls") {
   const t = GUIDE[topic];
@@ -3051,19 +3106,20 @@ function showHelp(topic = "controls") {
   $("dOk").onclick = closeDialog;
 }
 function showResult() {
-  const r = S.result, win = r.winner === PLAYER, a = r.a, b = r.b;
+  const r = S.result, win = r.winner === PLAYER, a = PLAYER ? r.b : r.a, b = PLAYER ? r.a : r.b, vp = PLAYER ? [r.vp[1], r.vp[0]] : r.vp;
   music(r.winner == null ? "menu" : win ? "win" : "loss");
   const title = r.winner == null ? "A drawn battle" : win ? (r.kind === "decisive" ? "A decisive victory" : "Victory") : (r.kind === "decisive" ? "A crushing defeat" : "Defeat");
-  showDialog(`${CREST}<h2>${title}</h2><p class="verdict">${esc(r.why)}</p>
+  showDialog(`${CREST}<h2>${title}</h2><p class="verdict">${esc(NET.on ? netWhy(r) : r.why)}</p>
     <table><tr><th></th><th>Your army</th><th>The enemy</th></tr>
       <tr><td>Men lost</td><td>${Math.round(a.cas).toLocaleString()}</td><td>${Math.round(b.cas).toLocaleString()}</td></tr>
       <tr><td>Units broken or gone</td><td>${a.broke}</td><td>${b.broke}</td></tr>
-      <tr><td>Village points</td><td>${r.vp[0].toFixed(1)}</td><td>${r.vp[1].toFixed(1)}</td></tr>
+      <tr><td>Village points</td><td>${vp[0].toFixed(1)}</td><td>${vp[1].toFixed(1)}</td></tr>
       <tr><td>Resolve left</td><td>${Math.round(a.resolve * 100)}%</td><td>${Math.round(b.resolve * 100)}%</td></tr></table>
-    <div class="row"><button class="go" id="dNew">${S.camp ? "Continue the campaign" : "A new battle"}</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dMap">Battle map</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dLook">Look at the field</button></div>`);
+    <div class="row"><button class="go" id="dNew">${S.camp ? "Continue the campaign" : NET.on ? "To the menu" : "A new battle"}</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dMap">Battle map</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dLook">Look at the field</button></div>`);
   $("dMap").onclick = showAfterMap;
   if (!S.track || !Object.keys(S.track).length) $("dMap").hidden = true;
   $("dNew").onclick = () => {
+    if (NET.on) { const sc = S.sc; netStop(); start((Math.random() * 2 ** 31) | 0, sc); showStart(); return; }
     if (!S.camp) { start((Math.random() * 2 ** 31) | 0, S.sc); showStart(); return; }
     if (!S.campDone) { S.campDone = true; campAfter(CAMP, S); campSave(); }
     if (CAMP.n >= CAMP_N) showCampEnd(); else showCampaign();
@@ -3182,13 +3238,304 @@ function showCampEnd() {
   $("dMenu").onclick = () => { start((Math.random() * 2 ** 31) | 0); showStart(); };
 }
 
+/* ───────── Online: a battle against a friend ───────── */
+/*
+  Both browsers run the whole battle. Only the orders travel. Each turn starts from the same field (the "base"):
+  when both sets of orders are in, each browser goes back to the base, gives the west's orders, then the east's,
+  and plays the five minutes. The rules give the same result from the same start, so the two fields stay alike.
+  After each turn the host sends a checksum of its field. If the friend's field differs, the host sends its own.
+  The messages ride on a Supabase Realtime broadcast channel named after the room code, as in Burger Barons.
+*/
+const SIGNAL_URL = "wss://tnaassoaraijvhswevvp.supabase.co/realtime/v1/websocket?apikey=sb_publishable_KSJZlg0qLmEOak6sP3WX0g_UDo8lz9Z&vsn=1.0.0";
+const NET_KEY = "marshal-online-v1";
+const NET = { on: false, role: null, code: null, me: Math.random().toString(36).slice(2, 10), peer: null, side: 0,
+  sig: null, k: 0, base: null, bases: {}, ord: {}, sums: {}, ok: {}, wait: false, waitT: 0, joining: false, pending: null, err: "" };
+const netKey = () => S.phase === "deploy" ? 0 : S.turn;
+function fnv(str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+async function pack(str) {
+  if (typeof CompressionStream === "undefined") return { raw: str };
+  const buf = await new Response(new Blob([str]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+  let bin = ""; const b = new Uint8Array(buf); for (let i = 0; i < b.length; i += 8192) bin += String.fromCharCode(...b.subarray(i, i + 8192));
+  return { gz: btoa(bin) };
+}
+async function unpack(z) {
+  if (z.raw != null) return z.raw;
+  const b = Uint8Array.from(atob(z.gz), (c) => c.charCodeAt(0));
+  return new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+}
+function netConnect() {
+  return new Promise((resolve, reject) => {
+    let ws, ref = 1, hb, joined = false;
+    const topic = "realtime:marshal-" + NET.code;
+    try { ws = new WebSocket(SIGNAL_URL); } catch (e) { reject(e); return; }
+    const sig = {
+      send(o) {
+        if (ws.readyState === 1) ws.send(JSON.stringify({ topic, event: "broadcast", ref: String(++ref), join_ref: "1",
+          payload: { type: "broadcast", event: "sig", payload: { ...o, from: NET.me } } }));
+      },
+      close() { clearInterval(hb); try { ws.close(); } catch {} },
+    };
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ topic, event: "phx_join", ref: "1", join_ref: "1",
+        payload: { config: { broadcast: { self: false, ack: false }, presence: { key: "" }, private: false } } }));
+      hb = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ topic: "phoenix", event: "heartbeat", payload: {}, ref: String(++ref) })); }, 25000);
+    };
+    ws.onmessage = (e) => {
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m.event === "phx_reply" && m.ref === "1") {
+        joined = true;
+        if (m.payload && m.payload.status === "ok") { NET.sig = sig; resolve(sig); } else reject(new Error("join refused"));
+      } else if (m.event === "broadcast" && m.payload && m.payload.payload) {
+        const o = m.payload.payload;
+        if (o.from !== NET.me && (!o.to || o.to === NET.me)) netMsg(o);
+      }
+    };
+    ws.onerror = () => { if (!joined) reject(new Error("socket")); };
+    ws.onclose = () => {
+      clearInterval(hb);
+      if (!joined) { reject(new Error("closed")); return; }
+      // The line dropped in the middle of a battle: come back on and ask where things stand.
+      if (NET.on && NET.sig === sig) { NET.sig = null; setTimeout(() => { if (NET.on && !NET.sig) netConnect().then(() => netSend({ t: "hello" })).catch(() => {}); }, 2000); }
+    };
+    setTimeout(() => { if (!joined) { reject(new Error("timeout")); sig.close(); } }, 8000);
+  });
+}
+const netSend = (o) => { if (NET.sig) NET.sig.send(o); };
+function netSave() {
+  try { localStorage.setItem(NET_KEY, JSON.stringify({ code: NET.code, role: NET.role, side: NET.side, me: NET.me, peer: NET.peer,
+    seed: S.seed, sc: S.sc, k: NET.k, base: NET.base, ord: NET.ord[NET.k] || [null, null], t: Date.now() })); } catch {}
+}
+function netSaved() { try { const o = JSON.parse(localStorage.getItem(NET_KEY)); return o && o.base && Date.now() - o.t < 12 * 3600e3 ? o : null; } catch { return null; } }
+function netStop(forget = true) {
+  const s = NET.sig; NET.sig = null; if (s) s.close();
+  Object.assign(NET, { on: false, role: null, code: null, peer: null, wait: false, joining: false, pending: null, bases: {}, ord: {}, sums: {}, ok: {}, base: null });
+  PLAYER = 0;
+  if (forget) try { localStorage.removeItem(NET_KEY); } catch {}
+}
+/* The field as both browsers start the turn from it. */
+function netBase() {
+  NET.k = netKey(); NET.base = JSON.stringify(S); NET.bases[NET.k] = NET.base;
+  for (const k of Object.keys(NET.bases)) if (+k < NET.k - 3) delete NET.bases[k];
+  ORDERS = [];
+  NET.ord[NET.k] = NET.ord[NET.k] || [null, null];
+  const h = fnv(NET.base);
+  if (NET.role === "host") { NET.sums[NET.k] = h; NET.ok[NET.k] = true; netSend({ t: "sum", k: NET.k, h }); }
+  else if (NET.sums[NET.k] != null) netCheck(NET.k);
+  netSave();
+}
+function netCheck(k) {
+  if (NET.role === "host" || k !== NET.k || NET.sums[k] == null || NET.ok[k]) return;
+  if (NET.sums[k] === fnv(NET.base)) { NET.ok[k] = true; netTry(); }
+  else { console.warn("Marshal online: the two fields differ at", k, "- asking the host for its field."); netSend({ t: "need", k, h: fnv(NET.base) }); }
+}
+async function netState(to, k = NET.k, fix = false) {
+  const base = NET.bases[k] || NET.base; k = NET.bases[k] ? k : NET.k;
+  netSend({ t: "state", to, k, seed: S.seed, sc: S.sc, side: 1 - NET.side, fix, z: await pack(base), ord: NET.ord[k] || [null, null] });
+}
+async function netLoad(o) {
+  const base = await unpack(o.z);
+  if (play) { NET.pending = o; return; }
+  const first = NET.joining;
+  if (!first) {
+    if (o.k < NET.k) return;
+    if (o.k === NET.k) {
+      const ord = NET.ord[o.k] || [null, null];
+      for (const s of [0, 1]) if (!ord[s] && o.ord[s]) ord[s] = o.ord[s];
+      NET.ord[o.k] = ord;
+      if (base === NET.base || (NET.role === "host" && !o.fix)) { netTry(); return; }
+    }
+  }
+  if (first) { NET.joining = false; NET.side = o.side; NET.peer = o.from; }
+  PLAYER = NET.side;
+  if (RP) endReplay();
+  const mineSent = NET.ord[o.k] && NET.ord[o.k][NET.side];
+  start(o.seed, o.sc, null, JSON.parse(base));
+  NET.k = o.k; NET.base = base; NET.bases[o.k] = base; NET.ok[o.k] = true;
+  NET.ord[o.k] = [o.ord[0] || null, o.ord[1] || null];
+  if (mineSent && !NET.ord[o.k][NET.side]) NET.ord[o.k][NET.side] = mineSent;
+  NET.wait = !!NET.ord[o.k][NET.side];
+  netSave();
+  if (first) { closeDialog(); music(S.phase === "deploy" ? "deploy" : "battle"); showWeather(true); }
+  paintSide();
+  if (S.phase === "over") setTimeout(showResult, 300);
+  netTry();
+}
+function netMsg(o) {
+  if (o.t === "hello") {
+    if (NET.role === "host" && NET.lobby) return netBegin(o.from);
+    if (NET.joining) return;
+    if (NET.peer !== o.from) { netSend({ t: "no", to: o.from, why: "That battle has already begun with someone else." }); return; }
+    if (NET.base) netState(o.from);
+  } else if (o.t === "no" && NET.joining) {
+    NET.err = o.why; netStop(); showOnline("join");
+  } else if (o.t === "state") {
+    if (NET.joining || o.from === NET.peer) netLoad(o);
+  } else if (o.from !== NET.peer) {
+    return;
+  } else if (o.t === "sum") {
+    NET.sums[o.k] = o.h; netCheck(o.k);
+  } else if (o.t === "need") {
+    // The friend's checksum went astray, or their field differs from ours: send the checksum, or the field.
+    if (NET.role !== "host") return;
+    if (NET.sums[o.k] != null && NET.sums[o.k] === o.h) netSend({ t: "sum", to: o.from, k: o.k, h: o.h });
+    else netState(o.from, o.k, true);
+  } else if (o.t === "ord") {
+    const ord = NET.ord[o.k] || (NET.ord[o.k] = [null, null]);
+    const s = 1 - NET.side;
+    if (!ord[s]) ord[s] = o.c;
+    // They are still waiting on this turn: perhaps our orders went astray. Send them again.
+    if (!o.re && ord[NET.side]) netSend({ t: "ord", to: o.from, k: o.k, c: ord[NET.side], re: 1 });
+    if (o.k === NET.k) netSave();
+    netTry();
+  }
+}
+/* End turn, online: send this turn's orders, then wait for your friend's. */
+function netEnd() {
+  if (NET.wait || (S.phase !== "plan" && S.phase !== "deploy")) return;
+  const k = NET.k;
+  const c = S.phase === "deploy"
+    ? S.units.filter(u => u.side === PLAYER && !u.gone).map(u => ["place", u.id, u.x, u.y, u.face, u.form, u.cautious ? 1 : 0])
+    : ORDERS.slice();
+  return netCommit(k, c);
+}
+function netCommit(k, c) {
+  (NET.ord[k] || (NET.ord[k] = [null, null]))[NET.side] = c;
+  NET.wait = true; NET.waitT = performance.now(); aim = null;
+  netSend({ t: "ord", k, c }); netSave();
+  paintSide(); netTry();
+}
+/* Withdraw: you give up the field, and your friend wins. Sent as this turn's orders. */
+function netYield() { if (!NET.wait && (S.phase === "plan" || S.phase === "deploy")) netCommit(NET.k, [["yield"]]); }
+function netTry() {
+  if (!NET.on || play) return;
+  const k = NET.k, o = NET.ord[k];
+  if (!o) return;
+  const gave = [0, 1].find(s => o[s] && o[s].some(c => c[0] === "yield"));
+  if (gave == null && !(o[0] && o[1] && NET.wait && NET.ok[k])) return;
+  if (RP) endReplay();
+  NET.wait = false; hover = null; drag = null;
+  S = JSON.parse(NET.base);
+  if (gave != null) {
+    S.result = { ...judge(S, MAP), winner: 1 - gave, kind: "withdraw", gave };
+    S.phase = "over"; log(S, null, `${SIDES[gave].army} draws off from the field.`);
+    netBase(); paintSide(); setTimeout(showResult, 400); return;
+  }
+  for (const s of [0, 1]) for (const c of o[s]) applyOrder(S, MAP, s, c);
+  sight(S, MAP);
+  if (S.phase === "deploy") { S.phase = "plan"; track(S, 0); music("battle"); log(S, null, "The armies are in position. The battle begins."); netBase(); paintSide(); waitNext(); return; }
+  S.phase = "resolve"; play = { done: 0, acc: 0 };
+  REC = [snapshot()];
+  paintSide();
+}
+/* After each turn has played. */
+function netAfterTurn() {
+  netBase();
+  const p = NET.pending; NET.pending = null;
+  if (p && p.k >= NET.k) netLoad(p); else netTry();
+}
+// While waiting, send the orders again now and then, in case they went astray.
+setInterval(() => {
+  if (!NET.on || !NET.sig) return;
+  if (NET.joining) netSend({ t: "hello" });
+  else {
+    if (NET.wait && NET.ord[NET.k] && NET.ord[NET.k][NET.side]) netSend({ t: "ord", k: NET.k, c: NET.ord[NET.k][NET.side] });
+    // The guest is not yet sure its field matches the host's: ask again.
+    if (NET.role === "guest" && NET.base && !NET.ok[NET.k] && (NET.wait || NET.sums[NET.k] != null)) netSend({ t: "need", k: NET.k, h: fnv(NET.base) });
+  }
+  if (NET.wait) paintTop();
+}, 3000);
+
+/* The host's side of starting: the friend is here, so set out the field and send it. */
+function netBegin(from) {
+  NET.lobby = false; NET.peer = from; PLAYER = NET.side;
+  start(S.seed, S.sc);
+  log(S, null, `The weather: ${WEATHER[S.wx.kind].name.toLowerCase()}.`);
+  NET.ord = {}; NET.sums = {}; NET.ok = {};
+  netBase(); netState(from);
+  closeDialog(); paintSide(); music("deploy"); showWeather(true);
+}
+const ROOM_A = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+function showOnline(view = "menu") {
+  const C = scenarioOf(S);
+  const back = `<button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="oBack">Back</button>`;
+  if (view === "host") {
+    showDialog(`<h2>Play a friend</h2><p class="verdict">${esc(C.name)}</p>
+      <p>Which army will you command?</p>
+      <div class="diffs sidepick">${[0, 1].map(s => `<button data-side="${s}" class="${NET.side === s ? "on" : ""}">${esc(SIDES[s].army)}, ${s ? "east" : "west"}</button>`).join("")}</div>
+      <div class="win">${winTextFor(NET.side)}</div>
+      <p>Your room code is</p><p class="room">${NET.code}</p>
+      <p style="font-size:.86rem;color:var(--ink-2)">Send it to your friend. They open Marshal, choose <b>Play a friend</b>, then <b>Join</b>, and type it in. The battle starts when they join. <span id="oStat">Connecting…</span></p>
+      <div class="row"><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="oBack">Cancel</button></div>`);
+    $("dialog").querySelectorAll("[data-side]").forEach(b => b.onclick = () => { NET.side = +b.dataset.side; const st = $("oStat").textContent; showOnline("host"); $("oStat").textContent = st; });
+    $("oBack").onclick = () => { netStop(); showStart(); };
+    return;
+  }
+  if (view === "join") {
+    showDialog(`<h2>Join a friend</h2><p>Type the room code your friend gave you.</p>
+      <input id="oCode" class="room" maxlength="4" autocomplete="off" spellcheck="false" placeholder="ABCD">
+      <p id="oStat" style="font-size:.86rem;color:var(--red-d)">${esc(NET.err)}</p>
+      <div class="row"><button class="go" id="oJoin">Join</button>${back}</div>`);
+    NET.err = "";
+    const go = () => {
+      const code = $("oCode").value.toUpperCase().replace(/[^A-Z]/g, "");
+      if (code.length !== 4) { $("oStat").textContent = "A room code has four letters."; return; }
+      Object.assign(NET, { on: true, role: "guest", code, joining: true, peer: null, ord: {}, sums: {}, ok: {} });
+      $("oStat").style.color = "var(--ink-2)"; $("oStat").textContent = "Looking for the battle…";
+      netConnect().then(() => netSend({ t: "hello" })).catch(() => { NET.err = "Could not reach the server. Check your connection and try again."; netStop(); showOnline("join"); });
+      setTimeout(() => { if (NET.joining && $("oStat")) $("oStat").textContent = "Still looking. Check the code with your friend: their game must be open and waiting."; }, 9000);
+    };
+    $("oJoin").onclick = go;
+    $("oCode").onkeydown = (e) => { if (e.key === "Enter") go(); };
+    $("oCode").focus();
+    $("oBack").onclick = () => { netStop(); showStart(); };
+    return;
+  }
+  const saved = netSaved();
+  showDialog(`<h2>Play a friend online</h2>
+    <p>One of you hosts and gets a room code. The other joins with it. You both give orders, then the turn plays out on both screens at once.</p>
+    <div class="row"><button class="go" id="oHost">Host a battle</button><button class="go" id="oJoinV">Join</button>${saved ? `<button class="go" id="oRe">Rejoin ${esc(saved.code)}</button>` : ""}${back}</div>
+    <p style="font-size:.82rem;color:var(--ink-2)">The host chooses the battle on the first screen, and the field is new each time. Each of you sees only what your own men can see.</p>`);
+  $("oHost").onclick = () => {
+    let code = ""; for (let i = 0; i < 4; i++) code += ROOM_A[Math.floor(Math.random() * ROOM_A.length)];
+    Object.assign(NET, { on: true, role: "host", code, lobby: true, peer: null, side: 0, ord: {}, sums: {}, ok: {}, base: null });
+    showOnline("host");
+    netConnect().then(() => { if ($("oStat")) $("oStat").textContent = "Waiting for your friend…"; })
+      .catch(() => { if ($("oStat")) $("oStat").textContent = "Could not reach the server. Check your connection, then cancel and try again."; });
+  };
+  $("oJoinV").onclick = () => showOnline("join");
+  if (saved) $("oRe").onclick = () => netRejoin(saved);
+  $("oBack").onclick = showStart;
+}
+/* Back after a reload or a lost connection: take up the field as it was saved, then ask your friend where things stand. */
+function netRejoin(o) {
+  Object.assign(NET, { on: true, role: o.role, code: o.code, side: o.side, me: o.me, peer: o.peer, lobby: false, joining: false, ord: {}, sums: {}, ok: {} });
+  PLAYER = o.side;
+  start(o.seed, o.sc, null, JSON.parse(o.base));
+  NET.k = o.k; NET.base = o.base; NET.bases = { [o.k]: o.base }; NET.ord[o.k] = o.ord; NET.ok[o.k] = true;
+  NET.wait = !!o.ord[NET.side];
+  closeDialog(); paintSide(); music(S.phase === "deploy" ? "deploy" : "battle");
+  netConnect().then(() => netSend({ t: "hello" })).catch(() => {});
+  if (S.phase === "over") setTimeout(showResult, 300);
+}
+/* The result in your own words, whichever side you had. */
+function netWhy(r) {
+  const win = r.winner === PLAYER, C = scenarioOf(S), v = MAP.obj != null ? MAP.villages[MAP.obj] : null;
+  if (r.kind === "withdraw") return r.gave === PLAYER ? "You draw off and leave the field to your friend." : "Your friend draws off. The field is yours.";
+  if (r.kind === "both") return "Both armies are broken. The field belongs to whoever is left standing on it.";
+  if (r.kind === "decisive") return win ? "The enemy army has broken and streams from the field." : "Your army has broken. The day is lost.";
+  if (r.kind === "draw") return "Night falls on a field neither army can claim.";
+  if (C.win === "hold" && v) return win ? `Night falls, and ${v.name} is yours.` : `Night falls, and the enemy holds ${v.name}.`;
+  return win ? "Night falls, and the field is yours." : "Night falls, and the enemy holds the field.";
+}
+
 /* ───────── Turns ───────── */
 $("endBtn").onclick = () => {
   if (!S) return;
   if (S.phase === "over") return showResult();
+  if (NET.on) return netEnd();
   if (S.phase === "deploy") { S.phase = "plan"; track(S, 0); music("battle"); log(S, null, "The armies are in position. The battle begins."); aim = null; paintSide(); return; }
   if (S.phase !== "plan") return;
-  aiTurn(S, MAP, 1);
+  aiTurn(S, MAP, 1); ORDERS = [];
   S.phase = "resolve"; aim = null; play = { done: 0, acc: 0 };
   REC = [snapshot()];
   paintSide();
@@ -3280,7 +3627,7 @@ function drawAfter() {
     const pts = (tr[u.id] || []).filter(p => p[0] <= t);
     if (pts.length < 2) continue;
     // The whole path faint; the last hour bold, so you can see what each unit has just done.
-    const line = (list, a, w) => { if (list.length < 2) return; g.strokeStyle = u.side ? `rgba(122,26,16,${a})` : `rgba(27,45,92,${a})`; g.lineWidth = w; g.lineJoin = "round";
+    const line = (list, a, w) => { if (list.length < 2) return; g.strokeStyle = tone(u.side) ? `rgba(122,26,16,${a})` : `rgba(27,45,92,${a})`; g.lineWidth = w; g.lineJoin = "round";
       g.beginPath(); list.forEach((p, i) => { const [x, y] = toS(p[1], p[2]); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.stroke(); };
     line(pts, .16, 1.5); line(pts.filter(p => p[0] >= t - 12), .6, 2.5);
   }
@@ -3345,6 +3692,16 @@ $("speedBtn").onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; $
 $("helpBtn").onclick = () => showHelp();
 $("planBtn").onclick = () => { if (S) showPlan(); };
 $("menuBtn").onclick = () => {
+  if (NET.on && S.phase !== "over") {
+    showDialog(`<h2>Leave this battle?</h2><p>Leave for now, and you can come back with <b>Rejoin ${esc(NET.code)}</b> under <b>Play a friend</b>. Your friend waits for you. Or withdraw, and your friend wins.</p>
+      ${NET.wait ? `<p style="font-size:.86rem;color:var(--ink-2)">You can withdraw once this turn is played.</p>` : ""}
+      <div class="row"><button class="go" id="dOk">Back to the field</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dLeave">Leave for now</button>${NET.wait ? "" : `<button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dYield">Withdraw</button>`}</div>`);
+    $("dOk").onclick = closeDialog;
+    $("dLeave").onclick = () => { const sc = S.sc; netStop(false); start((Math.random() * 2 ** 31) | 0, sc); showStart(); };
+    if (!NET.wait) $("dYield").onclick = () => { closeDialog(); netYield(); };
+    return;
+  }
+  if (NET.on) { const sc = S.sc; netStop(); start((Math.random() * 2 ** 31) | 0, sc); return showStart(); }
   if (!S || S.phase === "deploy" || S.phase === "over") return showStart();
   showDialog(`<h2>Leave this battle?</h2><p>${S.camp ? "Campaign battles are saved at the end of every turn. Continue the campaign from the menu to pick this battle up where you left it." : "This battle will be lost."}</p>
     <div class="row"><button class="go" id="dOk">Back to the field</button><button class="hbtn" style="color:var(--ink);background:var(--paper-2);border-color:var(--line)" id="dLeave">To the menu</button></div>`);
@@ -3379,6 +3736,7 @@ function frame(now) {
       endTurn(S, MAP);
       if (S.phase !== "over") S.phase = "plan";
       if (S.camp) campSaveBattle();
+      if (NET.on) netAfterTurn();
       paintSide();
       if (S.phase === "over") { WAIT = null; setTimeout(showResult, 600); } else waitNext();
     } else if (now - sideTick > 400) { sideTick = now; paintSide(); }
@@ -3387,7 +3745,7 @@ function frame(now) {
 }
 
 function start(seed, sc, camp = null, saved = null) {
-  ({ S, MAP } = (({ S, map }) => ({ S, MAP: map }))(newBattle(seed, sc, camp, camp ? (CAMP && CAMP.diff) || "normal" : DIFF)));
+  ({ S, MAP } = (({ S, map }) => ({ S, MAP: map }))(newBattle(seed, sc, camp, camp ? (CAMP && CAMP.diff) || "normal" : NET.on ? "normal" : DIFF)));
   if (saved) S = saved;
   else S.wx = rollWeather(Math.random);   // fresh weather each time, whatever the map
   REC = null; RP = null; AFTER = null; WAIT = null; $("afterBar").hidden = true;

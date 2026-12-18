@@ -978,7 +978,11 @@ routed units rally once they are clear of the enemy.
 
 **Fog of war.** You see only what your men see. Open ground is seen a kilometre off, and
 farther from a height. Woods hide troops until the enemy is close, and villages partly hide
-them. Woods, houses and the crest of a hill block the view. Firing gives a unit away. Where you
+them. Woods, houses and the crest of a hill block the view, and they block fire too: a unit can fire
+only along a clear line, so nobody shoots through a wood at troops on the far side. Firing gives a
+unit away, and a battery's smoke shows from 1.3 km, as far as any gun reaches. Shot fired uphill
+loses up to a quarter of its force. Units hold their facing toward enemies they can see, never
+toward ones hidden from them. Where you
 last saw an enemy unit, a faint mark stays for half an hour. The computer plays under the same
 rules.
 
@@ -995,6 +999,7 @@ shown by a green dot. A set unit defends and fires better. The orders:
 - **Room in villages:** the crossroads gives cover to three units of foot or guns from each side, and a smaller village to two. The first in get it; the rest stand packed in the lanes with none. Horse gets no cover in a village.
 - **Woods:** cover from fire for all, and foot is harder to break there. Horse keeps the cover from fire but gets no help against an assault. Infantry forms square only against horse it can see, so horse that rides out of a wood close by can catch it before it forms.
 - **A quiet field:** after 15:00, an enemy general who is losing, with every column up, draws off once half an hour passes with no fighting, and you win. When nothing is happening, **Wait ▸▸** plays turns at full speed until something does.
+- **Play a friend:** choose **Online** on the first screen. The host picks the battle and the army, and gets a four-letter room code; the friend joins with it. Only the orders travel. Both browsers start each turn from the same field, give the west's orders and then the east's, and play the same five minutes. After each turn the host sends a checksum, and if the friend's field differs, the host sends its own. Messages go over a Supabase Realtime broadcast channel, as in Burger Barons. A closed page can **Rejoin** from the same browser.
 - **Cautious:** an on-off setting. The unit pulls back by itself when shaken, before it
   breaks.
 
